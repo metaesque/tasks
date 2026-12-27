@@ -1,0 +1,11 @@
+.DS_Store
+.partial_files/
+.sync_todos_state.json
+*_bundle.txt
+*.tmp
+*.bak
+tasks_bundle.txt
+/.gcloud_probe_ro/
+/.packs/
+/.quarantine.prev/
+/.quarantine/

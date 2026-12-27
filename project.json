@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "tasks",
+  "version": "1.13.55",
+  "tag_prefix": "tasks-v",
+  "changelog": "tasks/docs/CHANGELOG.md",
+  "lockstep_group": "",
+  "version_targets": [
+    {
+      "path": "tasks/lib/python/mxy/tasks/HodoBridgeHandler.py",
+      "kind": "bridge_version"
+    }
+  ],
+  "style": {
+    "module_imports": false,
+    "option_1b": false,
+    "allowed_cross_imports": [
+      "qs",
+      "mail",
+      "audio"
+    ]
+  }
+}

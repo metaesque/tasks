@@ -1,0 +1,73 @@
+# todo Project .gitignore
+# Secrets & Isolated Probe Service-Account Credentials
+data/.exec_auth_token
+data/.gcloud_probe_ro/
+.env
+.env.*
+
+# Transient Companion Bridge, Quarantine, & Runner Artifacts
+data/.composer_queue/
+data/.email_drafts/
+data/.exec_queue/
+data/.exec_logs/
+data/.packs/
+data/.partial_files/
+data/.quarantine/
+data/.quarantine.*/
+data/.quarantine_*/
+data/.test_runs/
+data/.tokenizers/
+data/.trash/
+*.eml
+data/.sync_todos_state.json
+data/health/
+data/logs/
+data/network/
+data/*.pid
+data/discovered_model_catalog.json
+data/file_attributions.json
+data/index_mtime_cache.json
+data/LAST_SPRINT_ACTIONS.md
+data/last_test_output.txt
+data/last_test_run.json
+data/operator_runbook.json
+data/OPERATOR_RUNBOOK.md
+data/RECENT_FEATURES.md
+data/pending_sprint_launch.json
+data/sprint_queue.json
+data/sprints/*.steer.jsonl
+data/sprints/*.dynamic.md
+data/sprints/*.dynamic.draining.*.tmp
+data/symbol_index.json
+data/ui_snapshots/
+
+# Regenerable Project Bundles & OS/Editor Noise
+tasks_bundle.txt
+tasks_bundle_all.txt
+tasks_data.txt
+*.bak
+*.tmp
+*.done
+*.quarantined
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Option-B Local Shadow & Stage-4 OPSEC Rules
+data/local
+data/local/
+data/active_sprint.json
+data/sprints/
+
+# Stage-7B Standalone Monorepo-Parity Rules
+*_bundle.txt
+*_bundle_all.txt
+*_data.txt
+*_pack.txt
+*.prev
+*.prev.json
+*~
+.#*
+\#*#
+data/.vcs_sealer.lock
+data/vcs_seals.json
