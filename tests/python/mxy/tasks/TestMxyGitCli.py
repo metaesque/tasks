@@ -90,6 +90,41 @@ class TestMxyGitCli(unittest.TestCase):
         self.assertEqual(payload["active_branch"], "main")
         self.assertEqual(payload["provider"], "github")
 
+    def test_main_nested(self) -> None:
+        """Render multi-worktree counts in JSON and text status output."""
+        gem_dir = self.root / "chatx"
+        for sub in WorkspacePaths.FORMAL_PROJECT_DIRS:
+            (gem_dir / sub).mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "init", "-b", "main"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        (gem_dir / "lib" / "Mod.js").write_text("export const M = 1;\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "add", "lib/Mod.js"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "commit", "-m", "init"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        (gem_dir / "lib" / "Mod.js").write_text("export const M = 2;\n", encoding="utf-8")
+
+        out_json, out_txt, err = io.StringIO(), io.StringIO(), io.StringIO()
+        self.assertEqual(
+            self.wmc_git.main(["--projects-root", str(self.root), "status", "--json"], stdout=out_json, stderr=err),
+            0,
+        )
+        payload = json.loads(out_json.getvalue())
+        self.assertEqual(payload["worktree_count"], 2)
+        self.assertEqual(payload["dirty_worktrees"], ["chatx"])
+
+        self.assertEqual(
+            self.wmc_git.main(["--projects-root", str(self.root), "status"], stdout=out_txt, stderr=err),
+            0,
+        )
+        self.assertTrue("worktrees=2 total_dirty=1 dirty_repos=chatx" in out_txt.getvalue())
+
     def test_main_gitignore(self) -> None:
         """Verify live root .gitignore ignores sealer lock and seals store."""
         from mxy.tasks.GitignoreHygieneVerifier import GitignoreHygieneVerifier

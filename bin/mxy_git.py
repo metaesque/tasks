@@ -163,6 +163,16 @@ def _render_status(res: Dict[str, Any], out: Any) -> None:
         f"[wmc-git STATUS] {verdict} | branch={res.get('active_branch') or '-'} "
         f"head={res.get('head_sha12') or '-'} dirty={res.get('dirty_count', 0)}\n"
     )
+    wts = [
+        w for w in (res.get("worktrees") or ())
+        if isinstance(w, dict) and w.get("is_git")
+    ]
+    if len(wts) > 1:
+        dirty_ids = ",".join(res.get("dirty_worktrees") or ()) or "none"
+        out.write(
+            f"  worktrees={len(wts)} total_dirty={res.get('total_dirty_count', 0)} "
+            f"dirty_repos={dirty_ids}\n"
+        )
     out.write(
         f"  provider={res.get('provider')} remote={res.get('remote')} "
         f"auto_seal={res.get('auto_seal_on_complete')} auto_ff={res.get('auto_ff_main')} "

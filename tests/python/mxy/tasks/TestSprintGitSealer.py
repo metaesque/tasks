@@ -303,6 +303,73 @@ class TestSprintGitSealer(unittest.TestCase):
         self.assertEqual(st["remote"], "origin")
         self.assertEqual(st["total_seals"], 0)
 
+    def test_sealSprint_author(self) -> None:
+        """Preserve distinct repo-local git user.name and user.email per worktree."""
+        gem_dir = self.root / "chatx"
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "init", "-b", "main"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        (gem_dir / ".gitignore").write_text(".env\ndata/local\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "add", ".gitignore"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "commit", "-m", "init nested"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        self._git(["config", "--local", "user.name", "Public Owner"])
+        self._git(["config", "--local", "user.email", "pub@example.com"])
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "config", "--local", "user.name", "Private Owner"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "config", "--local", "user.email", "priv@example.org"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+
+        (self.root / "tasks" / "lib" / "Pub.py").write_text("PUB = 1\n", encoding="utf-8")
+        (gem_dir / "lib" / "Priv.js").write_text("export const P = 1;\n", encoding="utf-8")
+        FileAttributionLedger(self.paths).record_writes(
+            ["tasks/lib/Pub.py", "chatx/lib/Priv.js"], sprint_id="SP-AUTH"
+        )
+        res = self.sealer.sealSprint("SP-AUTH")
+        self.assertTrue(res["ok"], res)
+
+        root_au = self._git(["log", "-1", "--format=%an|%ae", "sprint/SP-AUTH"]).stdout.strip()
+        gem_au = subprocess.run(
+            ["git", "-C", str(gem_dir), "log", "-1", "--format=%an|%ae", "sprint/SP-AUTH"],
+            env=self.git_env, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self.assertEqual(root_au, "Public Owner|pub@example.com")
+        self.assertEqual(gem_au, "Private Owner|priv@example.org")
+
+    def test_getStatus_nested(self) -> None:
+        """Aggregate dirty worktree counts across root and nested git repos."""
+        gem_dir = self.root / "chatx"
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "init", "-b", "main"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        (gem_dir / "lib" / "Init.js").write_text("export const I = 1;\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "add", "lib/Init.js"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(gem_dir), "commit", "-m", "init"],
+            env=self.git_env, check=True, capture_output=True,
+        )
+        (gem_dir / "lib" / "Dirty.js").write_text("export const D = 2;\n", encoding="utf-8")
+
+        st = self.sealer.getStatus()
+        self.assertEqual(st["dirty_count"], 0)
+        self.assertEqual(st["worktree_count"], 2)
+        self.assertEqual(st["total_dirty_count"], 1)
+        self.assertEqual(st["dirty_worktrees"], ["chatx"])
+
 
 if __name__ == "__main__":
     unittest.main()

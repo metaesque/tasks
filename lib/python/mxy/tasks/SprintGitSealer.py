@@ -251,6 +251,25 @@ class SprintGitSealer:
             return None
         return raw if isinstance(raw, dict) else None
 
+    def _resolveAuthor(
+        self, cfg: Mapping[str, Any], worktree: Optional[Path] = None
+    ) -> Tuple[str, str]:
+        """Prefer repo-local git user.name and user.email over config/vcs.json."""
+        nm_r = self._runGit(
+            ["config", "--local", "--get", "user.name"], worktree=worktree
+        )
+        em_r = self._runGit(
+            ["config", "--local", "--get", "user.email"], worktree=worktree
+        )
+        loc_name = (nm_r.stdout or "").strip() if nm_r.returncode == 0 else ""
+        loc_email = (em_r.stdout or "").strip() if em_r.returncode == 0 else ""
+        if loc_name and loc_email:
+            return loc_name, loc_email
+        return (
+            str(cfg.get("author_name") or "MetaClaw Sprint Sealer"),
+            str(cfg.get("author_email") or "metaclaw@localhost"),
+        )
+
     def _commitInScratchIndex(
         self,
         branch_ref: str,
@@ -262,68 +281,39 @@ class SprintGitSealer:
         worktree: Optional[Path] = None,
     ) -> Tuple[Optional[Tuple[str, str]], Optional[str]]:
         """Build tree and commit inside an isolated TemporaryDirectory index."""
-        author_name = str(cfg.get("author_name") or "MetaClaw Sprint Sealer")
-        author_email = str(cfg.get("author_email") or "metaclaw@localhost")
+        author_name, author_email = self._resolveAuthor(cfg, worktree=worktree)
         with tempfile.TemporaryDirectory(prefix="wmc_seal_") as td:
-            scratch_idx = Path(td) / "scratch.index"
             idx_env = {
-                "GIT_INDEX_FILE": str(scratch_idx),
+                "GIT_INDEX_FILE": str(Path(td) / "scratch.index"),
                 "GIT_AUTHOR_NAME": author_name,
                 "GIT_AUTHOR_EMAIL": author_email,
                 "GIT_COMMITTER_NAME": author_name,
                 "GIT_COMMITTER_EMAIL": author_email,
             }
-            rt = self._runGit(
-                ["read-tree", head_oid], extra_env=idx_env, worktree=worktree
-            )
+            rt = self._runGit(["read-tree", head_oid], extra_env=idx_env, worktree=worktree)
             if rt.returncode != 0:
                 return None, f"git read-tree failed: {(rt.stderr or '').strip()}"
             if staged_paths:
-                add_r = self._runGit(
-                    ["add", "--", *staged_paths],
-                    extra_env=idx_env,
-                    worktree=worktree,
-                )
+                add_r = self._runGit(["add", "--", *staged_paths], extra_env=idx_env, worktree=worktree)
                 if add_r.returncode != 0:
                     return None, f"git add failed: {(add_r.stderr or '').strip()}"
             if deleted_paths:
-                rm_r = self._runGit(
-                    ["rm", "--cached", "--ignore-unmatch", "--", *deleted_paths],
-                    extra_env=idx_env,
-                    worktree=worktree,
-                )
+                rm_args = ["rm", "--cached", "--ignore-unmatch", "--", *deleted_paths]
+                rm_r = self._runGit(rm_args, extra_env=idx_env, worktree=worktree)
                 if rm_r.returncode != 0:
-                    return (
-                        None,
-                        f"git rm --cached failed: {(rm_r.stderr or '').strip()}",
-                    )
-            wt = self._runGit(
-                ["write-tree"], extra_env=idx_env, worktree=worktree
-            )
+                    return None, f"git rm --cached failed: {(rm_r.stderr or '').strip()}"
+            wt = self._runGit(["write-tree"], extra_env=idx_env, worktree=worktree)
             if wt.returncode != 0 or not (wt.stdout or "").strip():
                 return None, f"git write-tree failed: {(wt.stderr or '').strip()}"
             tree_oid = wt.stdout.strip()
-            parent_oid = head_oid
-            ex = self._runGit(
-                ["rev-parse", "--verify", "--quiet", branch_ref],
-                worktree=worktree,
-            )
-            if ex.returncode == 0 and (ex.stdout or "").strip():
-                parent_oid = ex.stdout.strip()
-            ct = self._runGit(
-                ["commit-tree", tree_oid, "-p", parent_oid, "-m", commit_msg],
-                extra_env=idx_env,
-                worktree=worktree,
-            )
+            ex = self._runGit(["rev-parse", "--verify", "--quiet", branch_ref], worktree=worktree)
+            parent_oid = ex.stdout.strip() if (ex.returncode == 0 and (ex.stdout or "").strip()) else head_oid
+            ct_args = ["commit-tree", tree_oid, "-p", parent_oid, "-m", commit_msg]
+            ct = self._runGit(ct_args, extra_env=idx_env, worktree=worktree)
             if ct.returncode != 0 or not (ct.stdout or "").strip():
-                return (
-                    None,
-                    f"git commit-tree failed: {(ct.stderr or '').strip()}",
-                )
+                return None, f"git commit-tree failed: {(ct.stderr or '').strip()}"
             commit_oid = ct.stdout.strip()
-        up = self._runGit(
-            ["update-ref", branch_ref, commit_oid], worktree=worktree
-        )
+        up = self._runGit(["update-ref", branch_ref, commit_oid], worktree=worktree)
         if up.returncode != 0:
             return None, f"git update-ref failed: {(up.stderr or '').strip()}"
         return (commit_oid, tree_oid), None
@@ -521,15 +511,21 @@ class SprintGitSealer:
             return receipt
 
     def getStatus(self, sprint_id: Optional[str] = None) -> Dict[str, Any]:
-        """Return git branch, HEAD, provider config, and sprint seal status."""
+        """Return git branch, HEAD, nested worktrees, and sprint seal status."""
         cfg = self.config_store.loadConfig()
         prov = self.config_store.resolveProvider()
-        br_r = self._runGit(["rev-parse", "--abbrev-ref", "HEAD"])
-        hd_r = self._runGit(["rev-parse", "--verify", "HEAD"])
-        st_r = self._runGit(["status", "--porcelain"])
-        is_git = br_r.returncode == 0 and hd_r.returncode == 0
-        dirty_count = len([ln for ln in (st_r.stdout or "").splitlines() if ln.strip()]) if is_git else 0
-        head_sha = (hd_r.stdout or "").strip() if is_git else ""
+        nested = self._nestedGitProjects()
+        wt_specs = [
+            (self.paths.projects_root, "."),
+            *((self.paths.projects_root / p, p) for p in sorted(nested)),
+        ]
+        worktrees = [
+            self._inspectWorktree(wt_dir, wt_id, nested if wt_id == "." else set())
+            for wt_dir, wt_id in wt_specs
+        ]
+        root_wt = worktrees[0]
+        git_wts = [w for w in worktrees if w["is_git"]]
+        dirty_wts = [w["id"] for w in git_wts if w["dirty_count"] > 0]
         seals = self.listSeals(limit=50)
         target_seal = None
         pending_staged: List[str] = []
@@ -540,11 +536,15 @@ class SprintGitSealer:
         elif seals:
             target_seal = seals[0]
         return {
-            "ok": is_git,
-            "is_git_repo": is_git,
-            "active_branch": (br_r.stdout or "").strip() if is_git else None,
-            "head_sha12": head_sha[:12] if head_sha else None,
-            "dirty_count": dirty_count,
+            "ok": bool(root_wt["is_git"] or git_wts),
+            "is_git_repo": root_wt["is_git"],
+            "active_branch": root_wt["branch"],
+            "head_sha12": root_wt["head_sha12"],
+            "dirty_count": root_wt["dirty_count"],
+            "worktree_count": len(git_wts),
+            "total_dirty_count": sum(w["dirty_count"] for w in git_wts),
+            "dirty_worktrees": dirty_wts,
+            "worktrees": worktrees,
             "provider": prov["name"],
             "remote": prov["remote"],
             "auto_seal_on_complete": bool(cfg.get("auto_seal_on_complete", False)),
@@ -560,6 +560,37 @@ class SprintGitSealer:
         """Return newest-first persisted sprint seal receipts."""
         seals = [s for s in self._loadSealsStore().get("seals", []) if isinstance(s, dict)]
         return seals[: max(1, int(limit))]
+
+    def _inspectWorktree(
+        self, wt_dir: Path, wt_id: str, nested: Optional[Set[str]] = None
+    ) -> Dict[str, Any]:
+        """Inspect branch, HEAD, dirty count, and local email for one worktree."""
+        br_r = self._runGit(["rev-parse", "--abbrev-ref", "HEAD"], worktree=wt_dir)
+        hd_r = self._runGit(["rev-parse", "--verify", "HEAD"], worktree=wt_dir)
+        st_r = self._runGit(["status", "--porcelain"], worktree=wt_dir)
+        em_r = self._runGit(["config", "--local", "--get", "user.email"], worktree=wt_dir)
+        is_git = br_r.returncode == 0 and hd_r.returncode == 0
+        head_sha = (hd_r.stdout or "").strip() if is_git else ""
+        skip_nested = nested or set()
+        dirty = 0
+        if is_git:
+            for raw_ln in (st_r.stdout or "").splitlines():
+                if not raw_ln.strip():
+                    continue
+                if skip_nested and raw_ln.startswith("?? "):
+                    top = raw_ln[3 :].strip().strip('"').rstrip("/").split("/", 1)[0]
+                    if top in skip_nested:
+                        continue
+                dirty += 1
+        email = (em_r.stdout or "").strip() if (is_git and em_r.returncode == 0) else None
+        return {
+            "id": wt_id,
+            "is_git": is_git,
+            "branch": (br_r.stdout or "").strip() if is_git else None,
+            "head_sha12": head_sha[: 12] if head_sha else None,
+            "dirty_count": dirty,
+            "author_email": email or None,
+        }
 
     def _resolveBranchWorktrees(
         self, branch_ref: str
@@ -586,27 +617,12 @@ class SprintGitSealer:
     ) -> Dict[str, Any]:
         """Re-verify OPSEC and gitignore rules against blobs in commit_oid."""
         dt = self._runGit(
-            [
-                "diff-tree",
-                "--root",
-                "--no-commit-id",
-                "--name-status",
-                "-r",
-                commit_oid,
-            ],
+            ["diff-tree", "--root", "--no-commit-id", "--name-status", "-r", commit_oid],
             worktree=worktree,
         )
         if dt.returncode != 0:
-            return {
-                "ok": False,
-                "violations": [
-                    {
-                        "code": "DIFF_TREE_ERROR",
-                        "rel_path": "",
-                        "message": (dt.stderr or "").strip(),
-                    }
-                ],
-            }
+            msg = (dt.stderr or "").strip()
+            return {"ok": False, "violations": [{"code": "DIFF_TREE_ERROR", "rel_path": "", "message": msg}]}
         staged: List[str] = []
         deleted: List[str] = []
         blobs: Dict[str, bytes] = {}
@@ -622,18 +638,10 @@ class SprintGitSealer:
                 deleted.append(ws_rel)
                 continue
             staged.append(ws_rel)
-            show_r = self._runGit(
-                ["show", f"{commit_oid}:{sub_rel}"],
-                text=False,
-                worktree=worktree,
-            )
-            if show_r.returncode == 0 and isinstance(
-                show_r.stdout, (bytes, bytearray)
-            ):
+            show_r = self._runGit(["show", f"{commit_oid}:{sub_rel}"], text=False, worktree=worktree)
+            if show_r.returncode == 0 and isinstance(show_r.stdout, (bytes, bytearray)):
                 blobs[ws_rel] = bytes(show_r.stdout)
-        return self.config_store.verifyStagedPaths(
-            staged, deleted, content_by_rel=blobs
-        )
+        return self.config_store.verifyStagedPaths(staged, deleted, content_by_rel=blobs)
 
     def pushSprint(
         self,
@@ -649,98 +657,52 @@ class SprintGitSealer:
             return {"ok": False, "error": "sprint_id is required."}
         prov = self.config_store.resolveProvider(provider, remote_override=remote)
         if not prov.get("enabled", True) and not remote:
-            return {
-                "ok": False,
-                "error": (
-                    f"VCS provider {prov['name']!r} is disabled in "
-                    "config/vcs.json."
-                ),
-            }
+            return {"ok": False, "error": f"VCS provider {prov['name']!r} is disabled in config/vcs.json."}
         branch = self.config_store.formatBranchName(clean_sid)
         branch_ref = f"refs/heads/{branch}"
         targets = self._resolveBranchWorktrees(branch_ref)
         if not targets:
-            return {
-                "ok": False,
-                "sprint_id": clean_sid,
-                "branch": branch,
-                "error": f"Sealed branch {branch} does not exist.",
-            }
+            return {"ok": False, "sprint_id": clean_sid, "branch": branch, "error": f"Sealed branch {branch} does not exist."}
         commit_oid = targets[0][2]
         for wt_dir, wt_pref, c_oid in targets:
-            opsec = self._verifyCommitTreeOpsec(
-                c_oid, worktree=wt_dir, ws_prefix=wt_pref
-            )
+            opsec = self._verifyCommitTreeOpsec(c_oid, worktree=wt_dir, ws_prefix=wt_pref)
             if not opsec["ok"]:
                 return {
-                    "ok": False,
-                    "sprint_id": clean_sid,
-                    "branch": branch,
-                    "opsec_ok": False,
-                    "violations": opsec["violations"],
+                    "ok": False, "sprint_id": clean_sid, "branch": branch,
+                    "opsec_ok": False, "violations": opsec["violations"],
                     "error": "OPSEC preflight blocked push.",
                 }
         if dry_run:
             return {
-                "ok": True,
-                "dry_run": True,
-                "sprint_id": clean_sid,
-                "branch": branch,
-                "commit_sha12": commit_oid[: 12],
-                "provider": prov["name"],
-                "remote": prov["remote"],
+                "ok": True, "dry_run": True, "sprint_id": clean_sid, "branch": branch,
+                "commit_sha12": commit_oid[: 12], "provider": prov["name"], "remote": prov["remote"],
             }
         if prov.get("push_requires_confirm", True) and not confirm:
             return {
-                "ok": False,
-                "gated": True,
-                "sprint_id": clean_sid,
-                "branch": branch,
-                "remote": prov["remote"],
-                "error": "Push requires explicit --confirm gate.",
+                "ok": False, "gated": True, "sprint_id": clean_sid, "branch": branch,
+                "remote": prov["remote"], "error": "Push requires explicit --confirm gate.",
             }
         for wt_dir, _, _ in targets:
-            push_r = self._runGit(
-                ["push", str(prov["remote"]), f"{branch_ref}:{branch_ref}"],
-                worktree=wt_dir,
-            )
+            push_r = self._runGit(["push", str(prov["remote"]), f"{branch_ref}:{branch_ref}"], worktree=wt_dir)
             if push_r.returncode != 0:
                 err_txt = (push_r.stderr or push_r.stdout or "").strip()
                 return {
-                    "ok": False,
-                    "sprint_id": clean_sid,
-                    "branch": branch,
-                    "remote": prov["remote"],
-                    "error": f"git push failed: {err_txt}",
+                    "ok": False, "sprint_id": clean_sid, "branch": branch,
+                    "remote": prov["remote"], "error": f"git push failed: {err_txt}",
                 }
         pushed_at = self._clock_fn()
         with self._acquireLock():
-            existing = next(
-                (s for s in self.listSeals(limit=200) if s.get("sprint_id") == clean_sid),
-                None,
-            )
-            receipt = (
-                dict(existing)
-                if existing
-                else {
-                    "ok": True,
-                    "sprint_id": clean_sid,
-                    "branch": branch,
-                    "commit_sha": commit_oid,
-                    "commit_sha12": commit_oid[: 12],
-                }
-            )
+            existing = next((s for s in self.listSeals(limit=200) if s.get("sprint_id") == clean_sid), None)
+            receipt = dict(existing) if existing else {
+                "ok": True, "sprint_id": clean_sid, "branch": branch,
+                "commit_sha": commit_oid, "commit_sha12": commit_oid[: 12],
+            }
             receipt["provider"] = prov["name"]
             receipt["remote"] = prov["remote"]
             receipt["pushed_at"] = pushed_at
             self._recordSealReceipt(receipt)
         return {
-            "ok": True,
-            "sprint_id": clean_sid,
-            "branch": branch,
-            "commit_sha": commit_oid,
-            "commit_sha12": commit_oid[: 12],
-            "provider": prov["name"],
-            "remote": prov["remote"],
-            "pushed_at": pushed_at,
+            "ok": True, "sprint_id": clean_sid, "branch": branch,
+            "commit_sha": commit_oid, "commit_sha12": commit_oid[: 12],
+            "provider": prov["name"], "remote": prov["remote"], "pushed_at": pushed_at,
         }

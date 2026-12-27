@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
+Scope: tasks | Listed Files: 352 (19.09M) | Collapsed Cache Dirs: 3 (356 files)
 
 ## tasks (5 files, 16.4K)
 - .gitignore | 1.3K 73L 12-27
@@ -8,7 +8,7 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - project.json | 446B 23L 12-26 | json:dict(schema_version,name,version,+5)
 - README.md | 528B 21L 12-27
 
-## tasks/bin (20 files, 222.2K)
+## tasks/bin (20 files, 222.5K)
 - bump_version.py | 8.2K 238L 12-26 | cli; fn:build_parser,select_highest_semver,read_versions,+2
 - bundle_project.py | 10.2K 306L 12-27 | cli; fn:build_parser,main
 - chatx_bridge.py | 17.5K 484L 12-26 | cli; fn:raise_nofile_limit,run_self_check,build_parser,+1
@@ -19,7 +19,7 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - chatx_sprint.py | 35.3K 721L 12-26 | cli; fn:resolve_store,iter_all_ledgers,sync_active_scopes,+13
 - chatx_tabs.py | 1.0K 38L 12-26 | cli; fn:build_parser,main
 - launch_chrome.py | 5.4K 138L 12-26 | cli; fn:build_parser,main
-- mxy_git.py | 9.9K 283L 12-26 | cli; fn:build_parser,main
+- mxy_git.py | 10.2K 293L 12-27 | cli; fn:build_parser,main
 - mxy_health.py | 6.9K 175L 12-26 | cli; fn:buildParser,main
 - mxy_node_test_reporter.mjs | 22.7K 620L 12-26 | fn:middleElideLabel,splitNodeTestLabel,formatNodeTestLabel,+5
 - mxy_release.py | 6.7K 202L 12-26 | cli; fn:build_parser,main
@@ -30,14 +30,15 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L 12-27 | cli; fn:build_parser,main
 - sync_todos.py | 24.7K 592L 12-26 | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (6 files, 11.40M)
+## tasks/data (7 files, 13.13M)
 - .gitignore | 152B 11L 12-26
-- file_attributions.json | 1.11M 26567L 12-27
+- file_attributions.json | 1.12M 26727L 12-27
+- index_mtime_cache.json | 1.71M 213L 12-27
 - operator_runbook.json | 274.8K 6479L 12-26 | json:dict(schema_version,updated_at,sprints)
 - OPERATOR_RUNBOOK.md | 186.0K 3252L 12-26
 - RECENT_FEATURES.md | 120.7K 2298L 12-24
-- symbol_index.json | 9.72M large 12-27
-- [cache/archive] logs/ | 9 files, 15.82M (collapsed)
+- symbol_index.json | 9.74M large 12-27
+- [cache/archive] logs/ | 9 files, 16.04M (collapsed)
 - [cache/archive] sprints/ | 344 files, 10.16M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
@@ -179,7 +180,7 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - SprintArchetypeValidator.py | 18.5K 434L 12-15 | ✓test; cls:SprintArchetypeValidator(13m:normalize_kind,normalize_post_batch_hook,normalize_gear,normalize_tier,normalize_model,enrich_model_routing,normalize_autonomy_mode,normalize_max_discovery_turns,+5)
 - SprintAuditSeedBuilder.py | 11.4K 260L 12-26 | ✓test; cls:SprintAuditSeedBuilder(6m:build_audit_preset_def,version_tier_template,default_fallback_config,ensure_workflow_list,peek_delta_bundle,stage_delta_bundle)
 - SprintFeatureDigestCompiler.py | 24.1K 651L 12-26 | ✓test; cls:SprintFeatureDigestCompiler(7m:sanitizeText,parseChangelog,compileDigest,renderMarkdown,writeDigest,registerSubcommand,runCliCommand)
-- SprintGitSealer.py | 30.2K 746L 12-26 | ✓test; cls:SprintGitSealer(5m:collectSprintPaths,sealSprint,getStatus,listSeals,pushSprint)
+- SprintGitSealer.py | 31.1K 708L 12-27 | ✓test; cls:SprintGitSealer(5m:collectSprintPaths,sealSprint,getStatus,listSeals,pushSprint)
 - SprintLedgerSuperseder.py | 15.0K 370L 12-06 | ✓test; cls:SprintLedgerSuperseder(4m:sync_index_statuses,resolve_parent_sprint_ids,supersede_for_registration,supersede_sprint)
 - SprintQueueScheduler.py | 35.8K 748L 12-26 | ✓test; cls:SprintQueueScheduler(13m:calibrationPath,loadCalibration,queuePath,expandLockScopes,estimatePayloadCost,enqueue,remove,clear,+5)
 - SprintStateLedger.py | 45.8K 878L 12-26 | ✓test; cls:SprintStateLedger(19m:utc_now_iso,sanitize_sprint_id,normalize_session_id,ledger_path,compute_file_sha256,load_active_index,save_active_index,load_ledger,+11)
@@ -214,7 +215,7 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - HealthMatrixAssets.py | 12.0K 259L 12-17 | ✓test; cls:HealthMatrixAssets(8m:escape,openTag,closeTag,wrapTag,renderSparklineSvg,renderCss,renderJs,renderDocument)
 - HealthPortalServer.py | 15.0K 372L 12-26 | ✓test; cls:HealthPortalServer(7m:resolvePort,discoverCanaryDomains,buildSummary,listActions,executeAction,dispatchRequest,createHttpServer)
 
-## tasks/tests/python/mxy/tasks (154 files, 2.22M)
+## tasks/tests/python/mxy/tasks (154 files, 2.23M)
 - __init__.py | 1.0K 29L 12-26
 - TestAddendumNumberer.py | 1.6K 46L 12-26 | cli; cls:TestAddendumNumberer(2m)
 - TestAppendDirectiveApplier.py | 7.1K 167L 12-26 | cli; cls:TestAppendDirectiveApplier(8m)
@@ -300,7 +301,7 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - TestMemDirectiveApplier.py | 8.2K 190L 12-26 | cli; cls:TestMemDirectiveApplier(4m)
 - TestModelCatalogDriftVerifier.py | 4.8K 106L 12-26 | cli; cls:TestModelCatalogDriftVerifier(6m)
 - TestModelTierResolver.py | 12.1K 219L 12-26 | cli; cls:TestModelTierResolver(15m)
-- TestMxyGitCli.py | 6.8K 164L 12-26 | cli; cls:TestMxyGitCli(6m)
+- TestMxyGitCli.py | 8.3K 199L 12-27 | cli; cls:TestMxyGitCli(7m)
 - TestMxyReleaseCli.py | 9.4K 241L 12-26 | cli; cls:TestMxyReleaseCli(5m)
 - TestNetworkEgressDoctor.py | 8.3K 199L 12-26 | cli; cls:TestNetworkEgressDoctor(12m)
 - TestOoGranularityVerifier.py | 23.9K 574L 12-26 | cli; cls:TestOoGranularityVerifier(10m)
@@ -341,7 +342,7 @@ Scope: tasks | Listed Files: 351 (17.35M) | Collapsed Cache Dirs: 3 (356 files)
 - TestSprintArchetypeValidator.py | 10.9K 256L 12-26 | cli; cls:TestSprintArchetypeValidator(11m)
 - TestSprintAuditSeedBuilder.py | 9.8K 204L 12-26 | cli; cls:TestSprintAuditSeedBuilder(4m)
 - TestSprintFeatureDigestCompiler.py | 11.5K 273L 12-26 | cli; cls:TestSprintFeatureDigestCompiler(8m)
-- TestSprintGitSealer.py | 12.8K 308L 12-26 | cli; cls:TestSprintGitSealer(8m)
+- TestSprintGitSealer.py | 16.0K 375L 12-27 | cli; cls:TestSprintGitSealer(10m)
 - TestSprintLedgerSuperseder.py | 9.4K 229L 12-26 | cli; cls:TestSprintLedgerSuperseder(5m)
 - TestSprintQueueScheduler.py | 13.1K 329L 12-26 | cli; cls:TestSprintQueueScheduler(8m)
 - TestSprintStateLedger.py | 35.0K 763L 12-26 | cli; cls:TestSprintStateLedger(15m)

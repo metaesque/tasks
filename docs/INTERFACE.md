@@ -1,6 +1,6 @@
 # tasks Project Interface Index
 
-Auto-generated on 2026-12-27 12:17:03. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-27 16:38:29. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -1788,7 +1788,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - registerSubcommand(cls, subparsers: Any, shared_parent: argparse.ArgumentParser) -> argparse.ArgumentParser - Register the digest subcommand on chatx_sprint.py argparse subparsers.
   - runCliCommand(cls, ns: argparse.Namespace, store: SprintStateLedger, json_output: bool, out: Any, err: Any, today_fn: Optional[Callable[[], date]] = None) -> int - Execute chatx_sprint.py digest subcommand and return POSIX exit code.
 
-### tasks/lib/python/mxy/tasks/SprintGitSealer.py (746 lines, 30,955 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintGitSealer.py))
+### tasks/lib/python/mxy/tasks/SprintGitSealer.py (708 lines, 31,853 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintGitSealer.py))
 
 - Summary: Concurrency-safe path-isolated GIT_INDEX_FILE sprint sealer and pusher.
 - WMC Imports: mxy.core (workspace)
@@ -1796,7 +1796,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - __init__(self, paths: WorkspacePaths, config_store: Optional[VcsConfigStore] = None, attr_ledger: Optional[FileAttributionLedger] = None, sprint_ledger: Optional[SprintStateLedger] = None, git_bin: Optional[str] = None, run_cmd: Optional[Callable[..., subprocess.CompletedProcess[Any]]] = None, clock_fn: Optional[Callable[[], str]] = None) -> None - Bind workspace paths, ledgers, VCS config, and injectable seams.
   - collectSprintPaths(self, sprint_id: str, extra_paths: Sequence[str] = ()) -> Tuple[List[str], List[str], List[str]] - Collect sprint-attributed (staged, deleted, skipped_foreign) paths.
   - sealSprint(self, sprint_id: str, dry_run: bool = False, ff_main: Optional[bool] = None, provider: Optional[str] = None, remote: Optional[str] = None, extra_paths: Sequence[str] = ()) -> Dict[str, Any] - Seal sprint-attributed paths onto sprint/<id> via scratch index.
-  - getStatus(self, sprint_id: Optional[str] = None) -> Dict[str, Any] - Return git branch, HEAD, provider config, and sprint seal status.
+  - getStatus(self, sprint_id: Optional[str] = None) -> Dict[str, Any] - Return git branch, HEAD, nested worktrees, and sprint seal status.
   - listSeals(self, limit: int = 20) -> List[Dict[str, Any]] - Return newest-first persisted sprint seal receipts.
   - pushSprint(self, sprint_id: str, confirm: bool = False, provider: Optional[str] = None, remote: Optional[str] = None, dry_run: bool = False) -> Dict[str, Any] - Run OPSEC verification on sprint/<id> and push matching worktrees.
 
