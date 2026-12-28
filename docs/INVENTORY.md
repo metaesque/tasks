@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 352 (19.09M) | Collapsed Cache Dirs: 3 (356 files)
+Scope: tasks | Listed Files: 352 (19.28M) | Collapsed Cache Dirs: 4 (358 files)
 
 ## tasks (5 files, 16.4K)
 - .gitignore | 1.3K 73L 12-27
@@ -30,15 +30,16 @@ Scope: tasks | Listed Files: 352 (19.09M) | Collapsed Cache Dirs: 3 (356 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L 12-27 | cli; fn:build_parser,main
 - sync_todos.py | 24.7K 592L 12-26 | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (7 files, 13.13M)
+## tasks/data (7 files, 13.32M)
 - .gitignore | 152B 11L 12-26
-- file_attributions.json | 1.12M 26727L 12-27
-- index_mtime_cache.json | 1.71M 213L 12-27
+- file_attributions.json | 1.15M 27557L 12-28
+- index_mtime_cache.json | 1.77M 227L 12-28
 - operator_runbook.json | 274.8K 6479L 12-26 | json:dict(schema_version,updated_at,sprints)
 - OPERATOR_RUNBOOK.md | 186.0K 3252L 12-26
 - RECENT_FEATURES.md | 120.7K 2298L 12-24
-- symbol_index.json | 9.74M large 12-27
-- [cache/archive] logs/ | 9 files, 16.04M (collapsed)
+- symbol_index.json | 9.84M large 12-28
+- [cache/archive] handoffs/ | 2 files, 24.4K (collapsed)
+- [cache/archive] logs/ | 9 files, 17.02M (collapsed)
 - [cache/archive] sprints/ | 344 files, 10.16M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
@@ -55,7 +56,7 @@ Scope: tasks | Listed Files: 352 (19.09M) | Collapsed Cache Dirs: 3 (356 files)
 - DECISIONS.md | 10.5K 167L 12-25
 - DESIGN.md | 7.8K 129L 12-26
 - IMPLEMENTATION.md | 1.8K 34L 12-26
-- INTERFACE.md | 345.7K 2296L 12-27
+- INTERFACE.md | 345.7K 2296L 12-28
 - ROADMAP.md | 1.2K 23L 12-26
 
 ## tasks/lib/python/mxy/tasks (149 files, 3.02M)
@@ -146,7 +147,7 @@ Scope: tasks | Listed Files: 352 (19.09M) | Collapsed Cache Dirs: 3 (356 files)
 - OoGranularityVerifier.py | 42.2K 728L 12-27 | ✓test; cli; cls:OoGranularityVerifier(7m:is_synced_common_copy,inspect_python_file,inspect_js_file,verify_file,inspect_candidate_deltas,verify_projects,format_report); fn:build_parser,main
 - OoHeadroomTrailerFormatter.py | 11.5K 271L 12-26 | ✓test; cls:OoHeadroomTrailerFormatter(6m:supportsCodePath,resolvePathsFromTarget,inspectMetrics,formatReadTrailer,augmentReadEntry,formatInterfaceMonolithSuffix)
 - OperatorRunbookStore.py | 20.7K 512L 12-26 | ✓test; cls:OperatorRunbookStore(8m:load,upsert_sprint_actions,mark_done,mark_all_done,list_sprints,render_last_sprint_markdown,render_runbook_markdown,execute_cli_actions)
-- OrwStyleVerifier.py | 28.2K 729L 12-26 | ✓test; cli; cls:OrwStyleVerifier(11m:is_class_identifier,is_pascal_case,is_camel_case,has_title_case_acronyms,load_opted_in_projects,is_option_1b_enabled,inspect_python_source,verify_file,+3); fn:build_parser,main
+- OrwStyleVerifier.py | 29.2K 749L 12-28 | ✓test; cli; cls:OrwStyleVerifier(11m:is_class_identifier,is_pascal_case,is_camel_case,has_title_case_acronyms,load_opted_in_projects,is_option_1b_enabled,inspect_python_source,verify_file,+3); fn:build_parser,main
 - OsPlatformAdapter.py | 23.9K 611L 12-06 | ✓test; cls:OsPlatformAdapter(15m:normalize_os_family,supports_pipe_select,augment_sanitized_env,build_shell_argv,validate_python_ast_readonly,extract_python_inline_code,build_bwrap_argv,resolve_sandbox_backend,+7)
 - PackCodec.py | 19.9K 486L 12-26 | ✓test; cls:PackCodec(8m:validateSafeRelPath,resolveSafeDestPath,buildPackHeader,parseManifest,unwrapBundle,packFiles,verifyPack,unpackPack)
 - PackHeadroomGuard.py | 22.0K 560L 12-26 | ✓test; cls:PackHeadroomGuard(12m:supports_headroom_header,count_text_lines,format_headroom_tag,format_path_headroom_tag,extract_method_line_counts,format_danger_zone_banner,append_danger_zone_section,stamp_pack_headers,+4)
@@ -307,7 +308,7 @@ Scope: tasks | Listed Files: 352 (19.09M) | Collapsed Cache Dirs: 3 (356 files)
 - TestOoGranularityVerifier.py | 23.9K 574L 12-26 | cli; cls:TestOoGranularityVerifier(10m)
 - TestOoHeadroomTrailerFormatter.py | 7.6K 177L 12-26 | cli; cls:TestOoHeadroomTrailerFormatter(6m)
 - TestOperatorRunbookStore.py | 10.4K 271L 12-26 | cli; cls:TestOperatorRunbookStore(4m)
-- TestOrwStyleVerifier.py | 15.2K 362L 12-26 | cli; cls:TestOrwStyleVerifier(7m)
+- TestOrwStyleVerifier.py | 18.1K 442L 12-28 | cli; cls:TestOrwStyleVerifier(8m)
 - TestOsPlatformAdapter.py | 10.1K 258L 12-26 | cli; cls:_DummyProc(3m),TestOsPlatformAdapter(9m)
 - TestPackCodec.py | 8.5K 199L 12-26 | cli; cls:TestPackCodec(7m)
 - TestPackHeadroomGuard.py | 16.3K 387L 12-26 | cli; cls:TestPackHeadroomGuard(14m)

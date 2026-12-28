@@ -1,6 +1,6 @@
 # tasks Project Interface Index
 
-Auto-generated on 2026-12-27 16:38:29. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-28 17:12:19. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -1296,7 +1296,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - render_runbook_markdown(self, payload: Optional[Mapping[str, Any]] = None) -> str - Render accumulating OPERATOR_RUNBOOK.md newest-first across all sprints.
   - execute_cli_actions(cls, paths: WorkspacePaths, action_op: str = 'list', sprint_id: Optional[str] = None, pending_only: bool = False, ack: Optional[str] = None, ack_all: bool = False, json_output: bool = False, out: Any = None, err: Any = None) -> int - Execute 'chatx_sprint.py actions [list|done|--ack]' CLI subcommands.
 
-### tasks/lib/python/mxy/tasks/OrwStyleVerifier.py (729 lines, 28,928 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestOrwStyleVerifier.py))
+### tasks/lib/python/mxy/tasks/OrwStyleVerifier.py (749 lines, 29,867 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestOrwStyleVerifier.py))
 
 - Summary: AST verifier for Python module-only imports, isolation, and Option 1B style.
 - WMC Imports: mxy.core (workspace)

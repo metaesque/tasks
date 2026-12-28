@@ -347,6 +347,86 @@ class TestOrwStyleVerifier(unittest.TestCase):
             self.assertEqual(rc_fail, 1)
             self.assertIn("DIRECT_CLASS_IMPORT", err_buf.getvalue())
 
+    def test_verify_projects_venv(self) -> None:
+        """Prune .venv/dot trees and restrict Option 1B to <proj>/lib/ paths."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            self._scaffold_workspace(root)
+            (root / "alpha" / "project.json").write_text(
+                json.dumps(
+                    {
+                        "name": "alpha",
+                        "version": "0.1.0",
+                        "style": {"option_1b": True},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            clean_lib = (
+                root / "alpha" / "lib" / "python" / "mxy" / "alpha" / "Node.py"
+            )
+            clean_lib.write_text(
+                "class Node:\n"
+                "    def runCheck(self) -> bool:\n"
+                "        return True\n",
+                encoding="utf-8",
+            )
+            bad_vendor_src = (
+                "from mxy.beta.Foreign import Foreign\n\n"
+                "class bad_vendor_cls:\n"
+                "    def snake_vendor_fn(self) -> int:\n"
+                "        return 1\n"
+            )
+            venv_py = (
+                root
+                / "alpha"
+                / "bin"
+                / ".venv"
+                / "lib"
+                / "python3.14"
+                / "site-packages"
+                / "pkg"
+                / "vendor.py"
+            )
+            venv_py.parent.mkdir(parents=True, exist_ok=True)
+            venv_py.write_text(bad_vendor_src, encoding="utf-8")
+
+            plain_venv_py = (
+                root / "alpha" / "bin" / "venv" / "lib" / "vendor_two.py"
+            )
+            plain_venv_py.parent.mkdir(parents=True, exist_ok=True)
+            plain_venv_py.write_text(bad_vendor_src, encoding="utf-8")
+
+            hidden_py = root / "alpha" / "lib" / ".versions" / "old_mod.py"
+            hidden_py.parent.mkdir(parents=True, exist_ok=True)
+            hidden_py.write_text(bad_vendor_src, encoding="utf-8")
+
+            verifier = tasks.OrwStyleVerifier(root)
+            res = verifier.verify_projects(project_names=["alpha"])
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["checked_files"], 1)
+
+            non_lib_src = (
+                "class snake_helper_cls:\n"
+                "    def snake_helper_fn(self) -> int:\n"
+                "        return 2\n"
+            )
+            self.assertEqual(
+                verifier.inspect_python_source(
+                    "alpha/bin/.venv/lib/python3.14/site-packages/mod.py",
+                    non_lib_src,
+                ),
+                [],
+            )
+            lib_v = verifier.inspect_python_source(
+                "alpha/lib/python/mxy/alpha/Bad.py",
+                non_lib_src,
+            )
+            self.assertEqual(
+                [v["code"] for v in lib_v],
+                ["CLASS_NAME_STYLE", "METHOD_NAME_STYLE"],
+            )
+
     def test_self_compliance_and_oo_bounds(self) -> None:
         """Verify OrwStyleVerifier and OoGranularityVerifier pass on B4 files."""
         orw = tasks.OrwStyleVerifier(PROJECTS_ROOT)

@@ -51,6 +51,10 @@ class OrwStyleVerifier:
     })
     STDLIB_EXEMPT_PREFIXES = ("visit_", "setUp", "tearDown")
     PACKAGE_EXPORTS_MOD = "mxy.core.workspace.PackageExports"
+    PRUNED_DIRS = frozenset({
+        "__pycache__", "venv", "site-packages",
+        "dist-packages", "node_modules", "_legacy_archive",
+    })
 
     def __init__(
         self, projects_root: Path, max_class_chars: int = DEFAULT_MAX_CLASS_CHARS,
@@ -545,7 +549,8 @@ class OrwStyleVerifier:
             if check_option_1b is None
             else bool(check_option_1b)
         )
-        if eff_1b and not is_test and "/lib/" in f"/{norm_rel}":
+        parts = [p for p in norm_rel.split("/") if p]
+        if eff_1b and not is_test and len(parts) > 1 and parts[1] == "lib":
             violations.extend(self._check_option_1b_nodes(tree, norm_rel))
         return violations
 
@@ -591,7 +596,11 @@ class OrwStyleVerifier:
                     rel_parts = abs_p.relative_to(self.projects_root).parts
                 except ValueError:
                     continue
-                if rel_parts and rel_parts[0] in cand_set:
+                pruned = any(
+                    p.startswith(".") or p in self.PRUNED_DIRS
+                    for p in rel_parts[1 : -1]
+                )
+                if rel_parts and rel_parts[0] in cand_set and not pruned:
                     seen.add(abs_p)
                     collected.append((rel_parts[0], abs_p))
             return collected
@@ -602,12 +611,23 @@ class OrwStyleVerifier:
                 continue
             for sub in ("bin", "lib", "tests"):
                 sub_dir = proj_root / sub
-                if not sub_dir.is_dir():
+                if not sub_dir.is_dir() or sub_dir.is_symlink():
                     continue
-                for py_p in sorted(sub_dir.rglob("*.py")):
-                    if py_p.is_symlink() or "__pycache__" in py_p.parts:
-                        continue
-                    collected.append((proj, py_p))
+                stack: List[Path] = [sub_dir]
+                found: List[Path] = []
+                while stack:
+                    for entry in stack.pop().iterdir():
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir():
+                            if (
+                                not entry.name.startswith(".")
+                                and entry.name not in self.PRUNED_DIRS
+                            ):
+                                stack.append(entry)
+                        elif entry.suffix.lower() == ".py" and entry.is_file():
+                            found.append(entry)
+                collected.extend((proj, py_p) for py_p in sorted(found))
         return collected
 
     def verify_projects(
