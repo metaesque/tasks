@@ -86,7 +86,7 @@ class TestIncrementalIndexCache(unittest.TestCase):
         ws_iface = cold["workspace_interface"].read_text(encoding="utf-8")
         ws_cli = cold["workspace_cli"].read_text(encoding="utf-8")
         ws_inv = cold["workspace_inventory"].read_text(encoding="utf-8")
-        self.assertTrue("Legend (generated" in ws_iface)
+        self.assertTrue("Legend (full types" in ws_iface)
         self.assertTrue("- run(n=1): Run worker" in ws_iface)
         self.assertTrue("- load(): Load state" in ws_iface)
         self.assertTrue("--fast" in ws_cli and "alpha/docs/CLI.md" in ws_cli)

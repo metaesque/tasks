@@ -48,13 +48,17 @@ class WorkspaceInterfaceCompactor:
         return compact
 
     @classmethod
-    def build_legend_lines(cls, stamp: str) -> List[str]:
+    def build_legend_lines(cls, stamp: str = "") -> List[str]:
         """Build the 4-line top Legend block for WORKSPACE_INTERFACE.md."""
+        _ = stamp
+        p_tag = "<" + "proj>"
+        s_tag = "<" + "script>"
+        c_tag = "<" + "Class.ext>"
         return [
-            f"Legend (generated {stamp}; full types in <proj>/docs/INTERFACE.md or [READ] <proj>/path#Symbol):",
-            "- CLI headers: ### <proj>/bin/<script> (NL[, ver]) - summary, followed by public function contracts.",
-            "- Single-class headers: ### <Class.ext> (NL[, !test]) - summary relative to section base (<proj>/lib/{python,javascript}/wmc/<proj>/).",
-            "- Contracts & Synced Copies: - fn(a,b=None): summary; Read-Only Synced Copies map <proj>/lib/javascript/mxy/core/* -> core/.",
+            f"Legend (full types in {p_tag}/docs/INTERFACE.md or [READ] {p_tag}/path#Symbol):",
+            f"- CLI headers: ### {p_tag}/bin/{s_tag} (NL[, ver]) - summary, followed by public function contracts.",
+            f"- Single-class headers: ### {c_tag} (NL[, !test]) - summary relative to section base ({p_tag}/lib/{{python,javascript}}/wmc/{p_tag}/).",
+            f"- Contracts & Synced Copies: - fn(a,b=None): summary; Read-Only Synced Copies map {p_tag}/lib/javascript/mxy/core/* -> core/.",
         ]
 
     @classmethod
@@ -601,15 +605,14 @@ class WorkspaceInterfaceCompactor:
 
     def render_workspace_interface(self, project_names: Sequence[str]) -> str:
         """Render the complete compacted WORKSPACE_INTERFACE.md router."""
-        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         sections: List[str] = [
             "# METACLAW UNIFIED WORKSPACE INTERFACE INDEX (WORKSPACE_INTERFACE.md)",
             "",
-            *self.build_legend_lines(stamp),
+            *self.build_legend_lines(),
             "",
         ]
         for proj in project_names:
             if (self.projects_root / proj).is_dir():
                 body = "\n".join(self.render_project_section(proj)).strip()
                 sections.extend(["---", body])
-        return "\n".join(sections).replace("`", "").rstrip() + "\n"
+        return "\n".join(sections).replace("\x60", "").rstrip() + "\n"

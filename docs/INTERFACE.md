@@ -1,6 +1,6 @@
 # tasks Project Interface Index
 
-Auto-generated on 2026-12-30 08:29:47. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated interface index. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -1049,14 +1049,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - verifyOoBounds(cls, paths: WorkspacePaths, file_entries: Sequence[Tuple[str, Path, str]], resolved_patches: Sequence[Tuple[str, Path, str]]) -> Tuple[List[Dict[str, Any]], int] - Run <25ms in-memory OoGranularityVerifier checks on changed modules.
   - listStagedQuarantineFiles(cls, paths: WorkspacePaths, quarantine_mgr: QuarantineManager, errors: Sequence[Mapping[str, Any]] = ()) -> List[str] - List validated clean files already staged in the active quarantine shard.
 
-### tasks/lib/python/mxy/tasks/InterfaceGenerator.py (749 lines, 39,522 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestInterfaceGenerator.py))
+### tasks/lib/python/mxy/tasks/InterfaceGenerator.py (750 lines, 39,760 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestInterfaceGenerator.py))
 
 - Summary: AST/ES6 project interface and persisted inventory generator (INTERFACE.md & INVENTORY.md).
 - WMC Imports: mxy.tasks.WorkspaceTreeScanner (WorkspaceTreeScanner)
 - Class InterfaceGenerator - Extracts Python/JS contracts, generates persisted inventories, and stamps project_state.json.
   - __init__(self, projects_root: Path) -> None - Anchor generator at PROJECTS_ROOT.
   - discover_formal_projects(self) -> List[str] - Discover immediate child projects containing {bin, data, docs, lib, tests}.
-  - generate_project_interface(self, project_name: str) -> Path - Scan <project_name> source files and write detailed backtick-free, hash-free INTERFACE.md.
+  - generate_project_interface(self, project_name: str) -> Path - Scan project_name source files and write detailed backtick-free, hash-free INTERFACE.md.
   - render_workspace_interface(self, project_names: Optional[List[str]] = None) -> str - Render the compacted zero-elision WORKSPACE_INTERFACE.md router.
   - generate_workspace_interface(self, project_names: Optional[List[str]] = None, refresh_project_interfaces: bool = True) -> Path - Refresh detailed project INTERFACE.md files and write slim WORKSPACE_INTERFACE.md.
   - generateProjectCli(self, project_name: str) -> Path - Generate zero-backtick docs/CLI.md via CliReferenceGenerator.
@@ -2166,7 +2166,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - scriptEntry(self, script_rel: str) -> Optional[Dict[str, Any]] - Return indexed script metadata for script_rel, or None.
   - matchCommands(self, target_projects: Sequence[str] = (), expected_files: Sequence[str] = (), changelog_text: str = '', manual_actions: Sequence[Mapping[str, Any]] = (), max_commands: int = 8) -> List[str] - Resolve exact deduplicated CLI and Make commands for a sprint.
 
-### tasks/lib/python/mxy/tasks/WorkspaceDocStitcher.py (368 lines, 14,428 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceDocStitcher.py))
+### tasks/lib/python/mxy/tasks/WorkspaceDocStitcher.py (368 lines, 14,425 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceDocStitcher.py))
 
 - Summary: Fast O(Projects) concatenating stitcher for root WORKSPACE_* Markdown docs.
 - Class WorkspaceDocStitcher - Stitches root WORKSPACE_INTERFACE.md and WORKSPACE_INVENTORY.md in O(Projects).
@@ -2182,14 +2182,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - stitchWorkspaceInventory(self, project_names: Optional[Sequence[str]] = None) -> Path - Assemble and atomically write root WORKSPACE_INVENTORY.md.
   - refreshAndStitch(self, targets: Optional[Sequence[str]] = None, force: bool = False, all_formal: bool = False, indexer: Optional[Any] = None, cache: Optional[Any] = None, on_project_done: Optional[Callable[[Dict[str, Any]], Any]] = None) -> Dict[str, Any] - Refresh target docs and stitch root WORKSPACE_{INTERFACE,CLI,INVENTORY}.md.
 
-### tasks/lib/python/mxy/tasks/WorkspaceInterfaceCompactor.py (615 lines, 28,694 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceInterfaceCompactor.py))
+### tasks/lib/python/mxy/tasks/WorkspaceInterfaceCompactor.py (618 lines, 28,729 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceInterfaceCompactor.py))
 
 - Summary: Lossless WORKSPACE_INTERFACE.md compactor with Legend and relative headers.
 - WMC Imports: mxy.tasks.InterfaceParseCache (InterfaceParseCache)
 - Class WorkspaceInterfaceCompactor - Renders compact zero-elision WORKSPACE_INTERFACE.md across projects.
   - __init__(self, projects_root: Path) -> None - Bind resolved workspace projects_root directory.
   - sanitize_text(cls, raw: str) -> str - Strip backticks, hash tokens, leading dashes, and trailing period.
-  - build_legend_lines(cls, stamp: str) -> List[str] - Build the 4-line top Legend block for WORKSPACE_INTERFACE.md.
+  - build_legend_lines(cls, stamp: str = '') -> List[str] - Build the 4-line top Legend block for WORKSPACE_INTERFACE.md.
   - tighten_signature_defaults(cls, sig: str) -> str - Format params tightly as f(a,b=None) without spaces around '=' or ','.
   - extract_cli_version_and_summary(cls, filename: str, raw_summary: str) -> Tuple[str, str] - Extract optional version tag and clean summary for a CLI header.
   - format_relative_lib_header_path(rel_path: str, proj_name: str, is_py: bool) -> str - Format a library or extension path relative to its section base.
@@ -2199,7 +2199,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - render_project_section(self, project_name: str) -> List[str] - Render compact zero-elision interface lines for one formal project.
   - render_workspace_interface(self, project_names: Sequence[str]) -> str - Render the complete compacted WORKSPACE_INTERFACE.md router.
 
-### tasks/lib/python/mxy/tasks/WorkspacePaths.py (723 lines, 33,380 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspacePaths.py) | Frozen Monolith: 0 net growth (ratchet <= 788L))
+### tasks/lib/python/mxy/tasks/WorkspacePaths.py (724 lines, 33,770 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspacePaths.py) | Frozen Monolith: 0 net growth (ratchet <= 788L))
 
 - Summary: Zero-CWD workspace path resolver, @bundle shorthand expander, and [FILE:...] sandbox.
 - WMC Imports: mxy.core (workspace), mxy.tasks.GeminiChatArchiveService (GeminiChatArchiveService)

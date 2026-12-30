@@ -17,8 +17,9 @@ class WorkspacePaths:
 
     FORMAL_PROJECT_DIRS = ("bin", "data", "docs", "lib", "tests")
     KNOWN_PROJECTS = (
-        "audio", "core", "config", "chatx",
-        "hays", "hcip", "mail", "tasks",
+        "agent", "audio", "canary", "chatx", "config", "core",
+        "finance", "food", "hays", "hcip", "learn", "mail",
+        "media", "node", "qs", "tasks", "trawler",
     )
     FORBIDDEN_PARTS = {".git", "__pycache__", ".venv", "venv", "env", "node_modules"}
     MANIFEST_FILENAME = "project_state.json"
@@ -662,13 +663,10 @@ class WorkspacePaths:
         return mapped, False
 
     def _resolve_root_mode_b_files(self) -> Tuple[str, ...]:
-        """Return union of ROOT_ALLOWED_FILES and BaseWorkspacePaths.rootModeBFiles."""
+        """Return union of ROOT_ALLOWED_FILES and rootModeBFiles policy."""
         allowed = list(self.ROOT_ALLOWED_FILES)
         try:
-            policy_names = workspace.BaseWorkspacePaths.rootModeBFiles(
-                self.projects_root
-            )
-            for name in policy_names:
+            for name in workspace.BaseWorkspacePaths.rootModeBFiles(self.projects_root):
                 if name not in allowed:
                     allowed.append(name)
         except (OSError, ValueError):
@@ -694,19 +692,22 @@ class WorkspacePaths:
                 return None, f"Missing project directory prefix in [FILE:{raw_rel_path}]."
             first_seg = rel_clean.split("/", 1)[0]
             if first_seg not in self.KNOWN_PROJECTS and not (self.projects_root / first_seg).is_dir():
-                return None, f"Unknown top-level project '{first_seg}' in [FILE:{raw_rel_path}]."
+                try:
+                    repos = workspace.RepoManifest(projects_root=self.projects_root).listRepos()
+                    reg = {d for r in repos for d in (r.get("dir"), r.get("target_dir"), *(r.get("bundled_dirs") or ()), *(r.get("target_bundled_dirs") or ()))}
+                except (OSError, ValueError):
+                    reg = set()
+                if first_seg not in reg:
+                    return None, f"Unknown top-level project '{first_seg}' in [FILE:{raw_rel_path}]."
         m_link = self.projects_root / "metaxy"
         allow_root = (m_link / "bin").resolve() if (rel_clean.startswith("metaxy/bin/") and m_link.is_symlink()) else self.projects_root
         cand = (self.projects_root / rel_clean).resolve()
-        try:
-            rel_to_root = cand.relative_to(allow_root)
-        except ValueError:
+        if not cand.is_relative_to(allow_root):
             return None, f"Target path escapes projects root ({self.projects_root}): [FILE:{raw_rel_path}]"
-        if not rel_to_root.parts:
+        if not (rel_parts := cand.relative_to(allow_root).parts):
             return None, f"Target path points to projects root directory: [FILE:{raw_rel_path}]"
-        for part in rel_to_root.parts:
-            if part in self.FORBIDDEN_PARTS:
-                return None, f"Forbidden directory segment '{part}' in [FILE:{raw_rel_path}]."
+        if (bad := next((p for p in rel_parts if p in self.FORBIDDEN_PARTS), None)):
+            return None, f"Forbidden directory segment '{bad}' in [FILE:{raw_rel_path}]."
         if cand.name.lower().endswith((".done", ".bak", ".quarantined")):
             return None, f"Refusing to target .done, .bak, or .quarantined file in [FILE:{raw_rel_path}]."
         if cand.exists() and cand.is_dir():

@@ -258,6 +258,46 @@ class TestWorkspacePaths(unittest.TestCase):
             self.assertIsNone(trav_p)
             self.assertIsNotNone(trav_err)
 
+    def test_resolve_safe_file_target_canary(self) -> None:
+        """Accepts canary and RepoManifest bundled_dirs while blocking rogue dirs."""
+        import json
+
+        canary_p, canary_err = self.wp.resolve_safe_file_target("canary/project.json")
+        self.assertIsNone(canary_err)
+        self.assertEqual(canary_p, self.root / "canary" / "project.json")
+
+        repos_cfg = self.root / "config" / "repos.json"
+        repos_cfg.parent.mkdir(parents=True, exist_ok=True)
+        repos_cfg.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "public_owner": "metaesque",
+                    "repos": [
+                        {
+                            "id": "metaxy",
+                            "dir": ".",
+                            "target_dir": ".",
+                            "bundled_dirs": ["core", "custom_bundled"],
+                            "target_bundled_dirs": ["core", "custom_bundled"],
+                            "owner": "metaesque",
+                            "repo": "metaxy",
+                            "visibility": "public",
+                            "license": "Apache-2.0",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        bundled_p, bundled_err = self.wp.resolve_safe_file_target("custom_bundled/project.json")
+        self.assertIsNone(bundled_err)
+        self.assertEqual(bundled_p, self.root / "custom_bundled" / "project.json")
+
+        rogue_p, rogue_err = self.wp.resolve_safe_file_target("rogue_unlisted/file.py")
+        self.assertIsNone(rogue_p)
+        self.assertTrue("rogue_unlisted" in (rogue_err or ""))
+
     def test_discover_formal_projects_and_nested_subpackage_test_runner(self) -> None:
         for proj in ("core", "hcip", "hcip_sim", "tasks"):
             for req in WorkspacePaths.FORMAL_PROJECT_DIRS:

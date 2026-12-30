@@ -501,9 +501,10 @@ class InterfaceGenerator:
         return InterfaceParseCache.put_file_summary(js_path, st.st_mtime_ns, st.st_size, tier_params, final_lines)
 
     def _render_project_section(
-        self, project_name: str, stamp: str, slim: bool = False
+        self, project_name: str, stamp: str = "", slim: bool = False
     ) -> List[str]:
         """Build Markdown interface lines for one project (full or slim)."""
+        _ = stamp
         if slim:
             return WorkspaceInterfaceCompactor(self.projects_root).render_project_section(project_name)
         proj_root = (self.projects_root / project_name).resolve()
@@ -523,14 +524,12 @@ class InterfaceGenerator:
         out: List[str] = [
             f"# {clean_proj} Project Interface Index",
             "",
-            f"Auto-generated on {stamp}. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md",
+            "Auto-generated interface index. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md",
             "so AI collaborators can pinpoint exact class files before requesting source.",
             "",
         ]
         if bin_py or bin_js:
-            cli_names = ", ".join(
-                p.name.replace(chr(96), "") for p in (*bin_py, *bin_js)
-            )
+            cli_names = ", ".join(p.name.replace(chr(96), "") for p in (*bin_py, *bin_js))
             out.extend([
                 "## 1. CLI Entrypoints (bin/)",
                 "",
@@ -553,13 +552,12 @@ class InterfaceGenerator:
         return out
 
     def generate_project_interface(self, project_name: str) -> Path:
-        """Scan <project_name> source files and write detailed backtick-free, hash-free INTERFACE.md."""
+        """Scan project_name source files and write detailed backtick-free, hash-free INTERFACE.md."""
         proj_root = (self.projects_root / project_name).resolve()
         if not proj_root.is_dir():
             raise FileNotFoundError(f"Project directory not found: {proj_root}")
-        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        rendered = "\n".join(self._render_project_section(project_name, stamp=stamp, slim=False))
-        return self._write_if_changed(proj_root / "docs" / "INTERFACE.md", rendered.replace("`", "").rstrip() + "\n")
+        rendered = "\n".join(self._render_project_section(project_name, slim=False))
+        return self._write_if_changed(proj_root / "docs" / "INTERFACE.md", rendered.replace("\x60", "").rstrip() + "\n")
 
     def render_workspace_interface(self, project_names: Optional[List[str]] = None) -> str:
         """Render the compacted zero-elision WORKSPACE_INTERFACE.md router."""
@@ -613,34 +611,37 @@ class InterfaceGenerator:
         )
 
     def _enrich_inventory_markdown(self, inv_md: str, max_methods: int = 8) -> str:
-        """Annotate non-test INVENTORY.md cls: entries with compact cached method names."""
+        """Strip volatile mtime tokens and annotate non-test INVENTORY.md cls: entries."""
+        mtime_re = re.compile(r"^(- [^|\n]+ \| [0-9.]+[BKM] (?:[0-9]+L|bin|large|\?)) (?:\d{2}-\d{2}|\d{4}-\d{2})(?=$| \|)")
         cur_dir, enriched = "", []
         for ln in inv_md.splitlines():
             if ln.startswith("## ") and " (" in ln:
                 cur_dir = ln[3 : ln.rfind(" (")].strip()
-            elif ln.startswith("- ") and "cls:" in ln and "/tests/" not in f"/{cur_dir}/":
-                fname = ln[2:].split(" | ", 1)[0].strip()
-                fp = (self.projects_root / fname) if cur_dir in ("", "/") else (self.projects_root / cur_dir / fname)
-                is_synced = "/lib/" in f"/{cur_dir}/" and "/mxy/" in f"/{cur_dir}/" and bool(self._resolve_synced_canonical_rel(fp, self.projects_root / cur_dir.split("/", 1)[0]))
-                if fname.endswith((".py", ".js", ".mjs", ".cjs")) and not is_synced and fp.is_file():
-                    st, sfx, cmap = fp.stat(), fp.suffix.lower(), {}
-                    if sfx == ".py":
-                        tree, err = InterfaceParseCache.get_py_ast(fp, st.st_mtime_ns, st.st_size, fname)[3:]
-                        for n in (tree.body if tree and err is None else ()):
-                            if isinstance(n, ast.ClassDef) and not n.name.startswith("_"):
-                                ms = [m.name for m in n.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and not m.name.startswith("_")]
-                                if ms:
-                                    cmap[n.name] = f"{n.name}({len(ms)}m:{','.join(ms[:max_methods])}{f',+{len(ms) - max_methods}' if len(ms) > max_methods else ''})"
-                    else:
-                        spans, err = InterfaceParseCache.get_js_spans(fp, st.st_mtime_ns, st.st_size)[4:]
-                        by_c = {s.name: [] for s in (spans or ()) if err is None and s.kind == "class" and not s.name.startswith("_")}
-                        for s in (spans or ()):
-                            if s.kind == "method" and s.parent_class in by_c and s.name != "constructor" and not s.name.startswith("_") and s.name not in by_c[s.parent_class]:
-                                by_c[s.parent_class].append(s.name)
-                        cmap = {c: f"{c}({len(ms)}m:{','.join(ms[:max_methods])}{f',+{len(ms) - max_methods}' if len(ms) > max_methods else ''})" for c, ms in by_c.items() if ms}
-                    if cmap:
-                        ln = re.sub(r"(cls:)([^\n;]+)", lambda m: m.group(1) + ",".join(cmap.get(t.split("(", 1)[0].strip(), t) for t in m.group(2).split(",")), ln, count=1)
-            enriched.append(ln.replace("`", ""))
+            elif ln.startswith("- "):
+                ln = mtime_re.sub(r"\1", ln)
+                if max_methods > 0 and "cls:" in ln and "/tests/" not in f"/{cur_dir}/":
+                    fname = ln[2:].split(" | ", 1)[0].strip()
+                    fp = (self.projects_root / fname) if cur_dir in ("", "/") else (self.projects_root / cur_dir / fname)
+                    is_synced = "/lib/" in f"/{cur_dir}/" and "/mxy/" in f"/{cur_dir}/" and bool(self._resolve_synced_canonical_rel(fp, self.projects_root / cur_dir.split("/", 1)[0]))
+                    if fname.endswith((".py", ".js", ".mjs", ".cjs")) and not is_synced and fp.is_file():
+                        st, sfx, cmap = fp.stat(), fp.suffix.lower(), {}
+                        if sfx == ".py":
+                            tree, err = InterfaceParseCache.get_py_ast(fp, st.st_mtime_ns, st.st_size, fname)[3:]
+                            for n in (tree.body if tree and err is None else ()):
+                                if isinstance(n, ast.ClassDef) and not n.name.startswith("_"):
+                                    ms = [m.name for m in n.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and not m.name.startswith("_")]
+                                    if ms:
+                                        cmap[n.name] = f"{n.name}({len(ms)}m:{','.join(ms[:max_methods])}{f',+{len(ms) - max_methods}' if len(ms) > max_methods else ''})"
+                        else:
+                            spans, err = InterfaceParseCache.get_js_spans(fp, st.st_mtime_ns, st.st_size)[4:]
+                            by_c = {s.name: [] for s in (spans or ()) if err is None and s.kind == "class" and not s.name.startswith("_")}
+                            for s in (spans or ()):
+                                if s.kind == "method" and s.parent_class in by_c and s.name != "constructor" and not s.name.startswith("_") and s.name not in by_c[s.parent_class]:
+                                    by_c[s.parent_class].append(s.name)
+                            cmap = {c: f"{c}({len(ms)}m:{','.join(ms[:max_methods])}{f',+{len(ms) - max_methods}' if len(ms) > max_methods else ''})" for c, ms in by_c.items() if ms}
+                        if cmap:
+                            ln = re.sub(r"(cls:)([^\n;]+)", lambda m: m.group(1) + ",".join(cmap.get(t.split("(", 1)[0].strip(), t) for t in m.group(2).split(",")), ln, count=1)
+            enriched.append(ln.replace("\x60", ""))
         return "\n".join(enriched).rstrip() + "\n"
 
     def generate_project_inventory(self, project_name: str) -> Path:
@@ -675,7 +676,7 @@ class InterfaceGenerator:
         raw_ws = self._create_scanner().scan(self.projects_root, focus_subdirs=focus, scope_label="ALL")
         inv_md = self._enrich_inventory_markdown(raw_ws, max_methods=4)
         if len(inv_md.encode("utf-8")) > 49 * 1024:
-            inv_md = raw_ws.replace("`", "")
+            inv_md = self._enrich_inventory_markdown(raw_ws, max_methods=0)
         return self._write_if_changed(self.projects_root / self.WORKSPACE_INVENTORY_FILENAME, inv_md)
 
     def syncWorkspaceIndexes(

@@ -140,7 +140,7 @@ class WorkspaceDocStitcher:
             idx += 1
         while idx < len(lines) and not lines[idx].strip():
             idx += 1
-        if idx < len(lines) and lines[idx].startswith("Auto-generated on "):
+        if idx < len(lines) and lines[idx].startswith("Auto-generated "):
             idx += 1
             if idx < len(lines) and lines[idx].startswith("so AI collaborators"):
                 idx += 1

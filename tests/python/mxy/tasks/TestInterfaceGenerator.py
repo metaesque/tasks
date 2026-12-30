@@ -259,13 +259,13 @@ class TestInterfaceGenerator(unittest.TestCase):
                 d.mkdir(parents=True, exist_ok=True)
 
             (py_lib / "Widget.py").write_text(
-                '"""Widget `module` summary sha256:0123456789ab."""\n\n'
+                '"""Widget \x60module\x60 summary sha256:0123456789ab."""\n\n'
                 "class _InternalNode:\n"
                 "    pass\n\n"
                 "class Widget:\n"
-                '    """Core `widget` class."""\n'
+                '    """Core \x60widget\x60 class."""\n'
                 "    def compute(self, count: int = 1, label: str = 'default') -> str:\n"
-                '        """Return `label` string."""\n'
+                '        """Return \x60label\x60 string."""\n'
                 "        return f'{label}:{count}'\n",
                 encoding="utf-8",
             )
@@ -318,7 +318,7 @@ class TestInterfaceGenerator(unittest.TestCase):
             iface = gen.generate_project_interface("demo")
             txt = iface.read_text(encoding="utf-8")
 
-            self.assertIn("# demo Project Interface Index", txt)
+            self.assertTrue("# demo Project Interface Index" in txt and "Auto-generated on " not in txt)
             self.assertIn("- Class Widget - Core widget class.", txt)
             self.assertIn(
                 "compute(self, count: int = 1, label: str = 'default') -> str - Return label string.",
@@ -333,7 +333,7 @@ class TestInterfaceGenerator(unittest.TestCase):
             self.assertNotIn("sha256:", txt)
 
             ws_txt = gen.generate_workspace_interface().read_text(encoding="utf-8")
-            self.assertIn("Legend (generated", ws_txt)
+            self.assertIn("Legend (full types", ws_txt)
             self.assertIn("Read-Only Synced Copies", ws_txt)
             self.assertIn("chatx/lib/javascript/mxy/core/* -> core/", ws_txt)
             self.assertIn("chromex/WorkerTimer.js", ws_txt)
@@ -412,7 +412,8 @@ class TestInterfaceGenerator(unittest.TestCase):
         rendered = gen.render_workspace_interface()
         size_bytes = len(rendered.encode("utf-8"))
         self.assertGreater(size_bytes, 95 * 1024)
-        self.assertIn("Legend (generated", rendered)
+        self.assertIn("Legend (full types", rendered)
+        self.assertIsNone(re.search(r"Auto-generated on \d{4}-\d{2}-\d{2}", rendered))
         self.assertIn("Read-Only Synced Copies", rendered)
         self.assertIn("- __init__(", rendered)
         self.assertIn("- constructor(", rendered)
@@ -598,8 +599,9 @@ class TestInterfaceGenerator(unittest.TestCase):
             self.assertIn("cls:Planner(2m:build_plan,validate_plan)", inv_txt)
             self.assertIn("cls:HudGuard(2m:classifyKey,install)", inv_txt)
             self.assertIn("cls:TestPlanner(1m)", inv_txt)
+            self.assertIsNone(re.search(r"\b\d{2,4}-\d{2}\b", inv_txt))
             self.assertNotIn("test_build_plan", inv_txt)
-            self.assertNotIn("`", inv_txt)
+            self.assertNotIn("\x60", inv_txt)
 
     def test_generateProjectCli_and_compact_sec1(self) -> None:
         """Verifies compact INTERFACE.md Section 1 pointer and CLI.md generation."""

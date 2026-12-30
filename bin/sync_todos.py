@@ -256,10 +256,271 @@ def read_clipboard_capture(
         sys.exit(f"ERROR: Failed to read clipboard: {err}")
     return text
 
+def _record_cli_issue(paths: WorkspacePaths, note: str) -> None:
+    """Record a sanitized black-box diagnostic issue bundle from CLI."""
+    issue_res = IssueBundleRecorder(paths).record_issue_bundle(
+        note=note,
+        source="cli-hodo",
+    )
+    print(
+        f"  + Recorded diagnostic issue bundle ({issue_res['bytes']} B) "
+        f"-> {issue_res['rel_path']}"
+    )
+    print(
+        f"  + Updated latest issue pointer -> {issue_res['latest_rel_path']} "
+        f"(attach via {issue_res['shorthand']})"
+    )
+
+
+def _resolve_capture_input(
+    args: argparse.Namespace,
+    parser: CaptureParser,
+    state: dict,
+) -> tuple[Optional[Path], Optional[str], Optional[str], bool]:
+    """Resolve capture text and source metadata from file, clipboard, or Downloads."""
+    if args.file:
+        cand_path = Path(args.file).expanduser().resolve()
+        if not cand_path.exists():
+            sys.exit(f"ERROR: File not found: {cand_path}")
+        raw_text = cand_path.read_text(encoding="utf-8-sig", errors="replace")
+        rename_done = not cand_path.name.lower().endswith((".done", ".quarantined"))
+        return cand_path, raw_text, cand_path.name, rename_done
+    if args.clipboard:
+        os_adp = OsPlatformAdapter()
+        return None, read_clipboard_capture(os_adp), f"{os_adp.os_family} clipboard", False
+    dl_dir = Path(args.downloads_dir).expanduser().resolve()
+    watermark = float(state.get("last_ingested_download_mtime", 0.0) or 0.0)
+    cand_path = parser.find_newest_download(dl_dir, watermark_mtime=watermark)
+    if cand_path is not None:
+        raw_text = cand_path.read_text(encoding="utf-8-sig", errors="replace")
+        return cand_path, raw_text, cand_path.name, True
+    print(f"  i No new unprocessed gemini-code*.txt/.md files found in {dl_dir}.")
+    return None, None, None, False
+
+
+def _quarantine_failed_capture(
+    args: argparse.Namespace,
+    paths: WorkspacePaths,
+    applier: LedgerApplier,
+    quarantine_mgr: QuarantineManager,
+    state: dict,
+    cand_path: Optional[Path],
+    raw_text: str,
+    parse_res: dict,
+    source_label: str,
+    cand_mtime: float,
+    rename_done: bool,
+) -> None:
+    """Materialize broken capture blocks into quarantine and mark Downloads."""
+    q_info = quarantine_mgr.save_quarantine(
+        raw_text, parse_res, source_label=source_label
+    )
+    _print_quarantine_errors(paths, q_info["errors"])
+    print(
+        f"  + Unpacked {q_info['file_count']} file(s) "
+        f"({q_info['broken_file_count']} broken) -> {q_info['files_dir']}/",
+        file=sys.stderr,
+    )
+    print("  + Fix broken file(s) in Emacs, then run: hodo -Q", file=sys.stderr)
+    if cand_path is not None and not args.file:
+        if cand_mtime > float(state.get("last_ingested_download_mtime", 0.0) or 0.0):
+            state["last_ingested_download_mtime"] = cand_mtime
+        if rename_done and cand_path.exists():
+            q_dl_path = Path(str(cand_path) + ".quarantined")
+            cand_path.rename(q_dl_path)
+            print(f"  + Marked broken download -> {q_dl_path.name}", file=sys.stderr)
+        applier.save_state(state)
+
+
+def _apply_parsed_capture(
+    args: argparse.Namespace,
+    paths: WorkspacePaths,
+    parser: CaptureParser,
+    stager: AtomicFileStager,
+    applier: LedgerApplier,
+    quarantine_mgr: QuarantineManager,
+    targets: dict,
+    state: dict,
+    cand_path: Optional[Path],
+    raw_text: str,
+    source_label: str,
+    rename_done: bool,
+) -> tuple[bool, bool, bool, List[str]]:
+    """Validate and apply one capture payload, returning draft and file receipts."""
+    f_hash = applier.sha256_raw(raw_text)
+    parse_res = parser.parse_with_quarantine(raw_text)
+    blocks = parse_res["blocks"]
+    cand_mtime = cand_path.stat().st_mtime if (cand_path and cand_path.exists()) else 0.0
+    if parse_res["error_summary"] is not None:
+        _quarantine_failed_capture(
+            args, paths, applier, quarantine_mgr, state,
+            cand_path, raw_text, parse_res, source_label, cand_mtime, rename_done,
+        )
+        return False, False, False, []
+
+    capture_valid = True
+    wrote_draft = False
+    written_rels: List[str] = []
+    has_json_chan = bool(blocks.get("JSON"))
+    if f_hash in state.get("ingested_files", {}) and not blocks.get("FILE_PART"):
+        if args.file:
+            if blocks.get("FILE"):
+                _, written_rels = stager.write_files(blocks["FILE"], source_label)
+            if has_json_chan:
+                wrote_draft = stager.write_draft_json(
+                    blocks["JSON"], targets["JSON"], source_label
+                )
+        if args.file or args.clipboard:
+            _stage_parsed_sprint_launches(
+                paths, parser, blocks.get("SPRINT") or [],
+                blocks.get("SPRINT_SEED") or [], source_label,
+            )
+        print(f"  i Capture {source_label} already ingested earlier (0 duplicate appends).")
+    else:
+        counts, written_rels, apply_err = applier.apply_blocks(
+            blocks, targets, state, source_label
+        )
+        if apply_err is not None:
+            capture_valid = False
+            q_info = quarantine_mgr.save_quarantine(
+                raw_text, parse_res, source_label=source_label, extra_error=apply_err
+            )
+            _print_quarantine_errors(paths, q_info["errors"])
+            print(
+                f"  + Quarantined payload -> {q_info['quarantine_dir']}/ (fix and run 'hodo -Q')",
+                file=sys.stderr,
+            )
+        else:
+            wrote_draft = counts.get("JSON", 0) > 0
+            _report_queued_exec_count(counts, source_label)
+            _stage_parsed_sprint_launches(
+                paths, parser, blocks.get("SPRINT") or [],
+                blocks.get("SPRINT_SEED") or [], source_label,
+            )
+            if blocks.get("SPRINT_UPDATE"):
+                print(f"  + Validated {len(blocks['SPRINT_UPDATE'])} [SPRINT_UPDATE] directive(s) from {source_label}.")
+            if blocks.get("READ"):
+                print(f"  + Validated [READ] request ({len(blocks['READ'])} file(s)) from {source_label}.")
+            state["ingested_files"][f_hash] = {
+                "source": source_label,
+                "ingested_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            }
+
+    file_drafts = [r for r in written_rels if r.endswith("/data/mail/draft_output.json")]
+    if file_drafts:
+        wrote_draft = True
+    if capture_valid:
+        if cand_mtime > float(state.get("last_ingested_download_mtime", 0.0) or 0.0):
+            state["last_ingested_download_mtime"] = cand_mtime
+        if rename_done and cand_path and cand_path.exists():
+            done_path = Path(str(cand_path) + ".done")
+            cand_path.rename(done_path)
+            print(f"  + Renamed processed capture -> {done_path.name}")
+        applier.save_state(state)
+    return capture_valid, (has_json_chan or bool(file_drafts)), wrote_draft, written_rels
+
+
+def _run_ingest_phase(
+    args: argparse.Namespace,
+    paths: WorkspacePaths,
+    parser: CaptureParser,
+    stager: AtomicFileStager,
+    applier: LedgerApplier,
+    quarantine_mgr: QuarantineManager,
+    targets: dict,
+    state: dict,
+) -> tuple[bool, bool, bool, bool, List[str]]:
+    """Execute quarantine promotion or capture ingest when enabled."""
+    if args.quarantine:
+        ok_q, q_res = quarantine_mgr.apply_quarantine(targets, state)
+        if not ok_q:
+            _print_quarantine_errors(paths, q_res.get("errors") or [])
+            sys.exit(1)
+        counts = q_res["counts"]
+        written_rels = q_res["written_files"]
+        file_drafts = [r for r in written_rels if r.endswith("/data/mail/draft_output.json")]
+        wrote_draft = counts.get("JSON", 0) > 0 or bool(file_drafts)
+        print(
+            f"  + Promoted quarantine ({len(written_rels)} file(s)) -> official workspace paths "
+            f"(archived to {q_res.get('archived_to')})."
+        )
+        _report_queued_exec_count(counts, "quarantine")
+        _stage_parsed_sprint_launches(
+            paths, parser, q_res.get("sprint_manifests") or [],
+            q_res.get("sprint_seeds") or [], "quarantine",
+        )
+        if q_res.get("sprint_updates"):
+            print(f"  + Validated {len(q_res['sprint_updates'])} [SPRINT_UPDATE] directive(s).")
+        return True, True, wrote_draft, wrote_draft, written_rels
+
+    skip_ingest = bool(
+        args.no_ingest or (args.gcal_dry_run and not (args.file or args.clipboard))
+    )
+    if skip_ingest:
+        return False, True, False, False, []
+    cand_path, raw_text, source_label, rename_done = _resolve_capture_input(args, parser, state)
+    if raw_text is None or source_label is None:
+        return False, True, False, False, []
+    valid, had_draft, wrote_draft, written = _apply_parsed_capture(
+        args, paths, parser, stager, applier, quarantine_mgr,
+        targets, state, cand_path, raw_text, source_label, rename_done,
+    )
+    return True, valid, had_draft, wrote_draft, written
+
+
+def _refresh_post_ingest_views(
+    args: argparse.Namespace,
+    paths: WorkspacePaths,
+    indexer: InterfaceGenerator,
+    tasks_list: list,
+    targets: dict,
+    active_ver: int,
+    written_rels: List[str],
+) -> tuple[Path, Path, List[str], Optional[Path]]:
+    """Render dashboard/ICS and refresh touched indexes (fast-pathing GCal runs)."""
+    dash_path = paths.domain_todo_dir / f"{args.project}_todo_dashboard.html"
+    ics_path = paths.domain_todo_dir / f"{args.project}_todos.ics"
+    is_gcal_run = bool(args.gcal or args.gcal_dry_run)
+    if not (args.gcal_dry_run and not written_rels):
+        TodoDashboardRenderer().write_html_dashboard(tasks_list, dash_path, targets["TODO"])
+        TodoIcsWriter().write_ics_calendar(tasks_list, ics_path)
+
+    touched = sorted(
+        {r.split("/", 1)[0] for r in written_rels if "/" in r and r.split("/", 1)[0] != "config"}
+    )
+    any_iface = False
+    any_inv = False
+    for proj_name in touched:
+        proj_dir = paths.projects_root / proj_name
+        if not proj_dir.is_dir():
+            continue
+        if (proj_dir / "lib").is_dir() or (proj_dir / "bin").is_dir():
+            indexer.generate_project_interface(proj_name)
+            any_iface = True
+        indexer.generate_project_inventory(proj_name)
+        any_inv = True
+
+    if args.no_ingest and not is_gcal_run:
+        formal_projs = WorkspacePaths.discover_formal_projects(paths.projects_root)
+        if (paths.projects_root / "WORKSPACE_INTERFACE.md").exists() and formal_projs:
+            indexer.generate_workspace_interface(formal_projs)
+        indexer.generate_workspace_inventory(formal_projs if formal_projs else [])
+    elif not is_gcal_run:
+        if any_iface and (paths.projects_root / "WORKSPACE_INTERFACE.md").exists():
+            indexer.generate_workspace_interface()
+        if any_inv and paths.workspace_inventory_path.exists():
+            indexer.generate_workspace_inventory()
+
+    manifest_p = (
+        None
+        if (is_gcal_run and not written_rels)
+        else indexer.refresh_workspace_telemetry(active_ver, written_rel_paths=written_rels)
+    )
+    return dash_path, ics_path, touched, manifest_p
+
 def main() -> None:
     """CLI entrypoint orchestrating Mode B ingest, quarantine, sprint launch, and bridge serving."""
     args = build_parser().parse_args()
-
     paths = WorkspacePaths(
         projects_root=Path(args.projects_root) if args.projects_root else None,
         domain_project=args.project,
@@ -272,27 +533,14 @@ def main() -> None:
             paths, host=args.host, port=args.port, verbose=args.verbose
         )
         return
-
     if args.issue is not None:
-        issue_res = IssueBundleRecorder(paths).record_issue_bundle(
-            note=str(args.issue),
-            source="cli-hodo",
-        )
-        print(
-            f"  + Recorded diagnostic issue bundle ({issue_res['bytes']} B) "
-            f"-> {issue_res['rel_path']}"
-        )
-        print(
-            f"  + Updated latest issue pointer -> {issue_res['latest_rel_path']} "
-            f"(attach via {issue_res['shorthand']})"
-        )
+        _record_cli_issue(paths, str(args.issue))
         return
 
     active_ver = paths.detect_active_version()
     validator = CodeValidator()
     parser = CaptureParser(paths, validator)
     indexer = InterfaceGenerator(paths.projects_root)
-
     if args.sprint:
         _run_sprint_launch_queue(paths, parser, indexer, args.sprint, active_ver)
         return
@@ -300,7 +548,6 @@ def main() -> None:
     targets = paths.resolve_targets(
         args.todo_file, args.rem_file, args.add_file, args.json_file
     )
-
     stager = AtomicFileStager(paths, validator)
     numberer = AddendumNumberer()
     scheduler = TodoDagScheduler(validator)
@@ -327,273 +574,50 @@ def main() -> None:
         f"REM={paths.format_rel(targets['REM'])} | ADD={paths.format_rel(targets['ADD'])} | "
         f"JSON={paths.format_rel(targets['JSON'])}"
     )
-
     if args.normalize_addendum:
         numberer.normalize_file_in_place(targets["ADD"])
 
-    capture_attempted = False
-    capture_valid = True
-    capture_had_draft_payload = False
-    wrote_new_draft_payload = False
-    written_rels: List[str] = []
-
-    if args.quarantine:
-        capture_attempted = True
-        ok_q, q_res = quarantine_mgr.apply_quarantine(targets, state)
-        if not ok_q:
-            _print_quarantine_errors(paths, q_res.get("errors") or [])
-            sys.exit(1)
-        counts = q_res["counts"]
-        written_rels = q_res["written_files"]
-        file_draft_rels = [r for r in written_rels if r.endswith("/data/mail/draft_output.json")]
-        wrote_new_draft_payload = counts.get("JSON", 0) > 0 or bool(file_draft_rels)
-        capture_had_draft_payload = wrote_new_draft_payload
-        print(
-            f"  + Promoted quarantine ({len(written_rels)} file(s)) -> official workspace paths "
-            f"(archived to {q_res.get('archived_to')})."
-        )
-        _report_queued_exec_count(counts, "quarantine")
-        _stage_parsed_sprint_launches(
-            paths,
-            parser,
-            q_res.get("sprint_manifests") or [],
-            q_res.get("sprint_seeds") or [],
-            "quarantine",
-        )
-        if q_res.get("sprint_updates"):
-            print(f"  + Validated {len(q_res['sprint_updates'])} [SPRINT_UPDATE] directive(s).")
-    elif not args.no_ingest:
-        cand_path: Optional[Path] = None
-        raw_text: Optional[str] = None
-        source_label: Optional[str] = None
-        rename_done = False
-
-        if args.file:
-            cand_path = Path(args.file).expanduser().resolve()
-            if not cand_path.exists():
-                sys.exit(f"ERROR: File not found: {cand_path}")
-            raw_text = cand_path.read_text(encoding="utf-8-sig", errors="replace")
-            source_label = cand_path.name
-            rename_done = not cand_path.name.lower().endswith((".done", ".quarantined"))
-        elif args.clipboard:
-            os_adp = OsPlatformAdapter()
-            raw_text = read_clipboard_capture(os_adp)
-            source_label = f"{os_adp.os_family} clipboard"
-        else:
-            dl_dir = Path(args.downloads_dir).expanduser().resolve()
-            watermark = float(state.get("last_ingested_download_mtime", 0.0) or 0.0)
-            cand_path = parser.find_newest_download(dl_dir, watermark_mtime=watermark)
-            if cand_path is not None:
-                raw_text = cand_path.read_text(encoding="utf-8-sig", errors="replace")
-                source_label = cand_path.name
-                rename_done = True
-            else:
-                print(f"  i No new unprocessed gemini-code*.txt/.md files found in {dl_dir}.")
-
-        if raw_text is not None and source_label is not None:
-            capture_attempted = True
-            f_hash = applier.sha256_raw(raw_text)
-            parse_res = parser.parse_with_quarantine(raw_text)
-            blocks = parse_res["blocks"]
-            err_reason = parse_res["error_summary"]
-            cand_mtime = (
-                cand_path.stat().st_mtime if (cand_path and cand_path.exists()) else 0.0
-            )
-
-            if err_reason is not None:
-                capture_valid = False
-                q_info = quarantine_mgr.save_quarantine(
-                    raw_text, parse_res, source_label=source_label
-                )
-                _print_quarantine_errors(paths, q_info["errors"])
-                print(
-                    f"  + Unpacked {q_info['file_count']} file(s) "
-                    f"({q_info['broken_file_count']} broken) -> {q_info['files_dir']}/",
-                    file=sys.stderr,
-                )
-                print(
-                    "  + Fix broken file(s) in Emacs, then run: hodo -Q",
-                    file=sys.stderr,
-                )
-                if cand_path is not None and not args.file:
-                    if cand_mtime > float(state.get("last_ingested_download_mtime", 0.0) or 0.0):
-                        state["last_ingested_download_mtime"] = cand_mtime
-                    if rename_done and cand_path.exists():
-                        q_dl_path = Path(str(cand_path) + ".quarantined")
-                        cand_path.rename(q_dl_path)
-                        print(
-                            f"  + Marked broken download -> {q_dl_path.name}",
-                            file=sys.stderr,
-                        )
-                    applier.save_state(state)
-            else:
-                has_json_chan = bool(blocks.get("JSON"))
-                if f_hash in state.get("ingested_files", {}) and not blocks.get("FILE_PART"):
-                    if args.file:
-                        if blocks.get("FILE"):
-                            _, written_rels = stager.write_files(blocks["FILE"], source_label)
-                        if has_json_chan:
-                            wrote_new_draft_payload = stager.write_draft_json(
-                                blocks["JSON"], targets["JSON"], source_label
-                            )
-                    if args.file or args.clipboard:
-                        _stage_parsed_sprint_launches(
-                            paths,
-                            parser,
-                            blocks.get("SPRINT") or [],
-                            blocks.get("SPRINT_SEED") or [],
-                            source_label,
-                        )
-                    print(f"  i Capture {source_label} already ingested earlier (0 duplicate appends).")
-                else:
-                    counts, written_rels, apply_err = applier.apply_blocks(
-                        blocks, targets, state, source_label
-                    )
-                    if apply_err is not None:
-                        capture_valid = False
-                        q_info = quarantine_mgr.save_quarantine(
-                            raw_text,
-                            parse_res,
-                            source_label=source_label,
-                            extra_error=apply_err,
-                        )
-                        _print_quarantine_errors(paths, q_info["errors"])
-                        print(
-                            f"  + Quarantined payload -> {q_info['quarantine_dir']}/ "
-                            "(fix and run 'hodo -Q')",
-                            file=sys.stderr,
-                        )
-                    else:
-                        wrote_new_draft_payload = counts.get("JSON", 0) > 0
-                        _report_queued_exec_count(counts, source_label)
-                        _stage_parsed_sprint_launches(
-                            paths,
-                            parser,
-                            blocks.get("SPRINT") or [],
-                            blocks.get("SPRINT_SEED") or [],
-                            source_label,
-                        )
-                        if blocks.get("SPRINT_UPDATE"):
-                            print(
-                                f"  + Validated {len(blocks['SPRINT_UPDATE'])} "
-                                f"[SPRINT_UPDATE] directive(s) from {source_label}."
-                            )
-                        if blocks.get("READ"):
-                            print(
-                                f"  + Validated [READ] request ({len(blocks['READ'])} file(s)) "
-                                f"from {source_label}."
-                            )
-                        state["ingested_files"][f_hash] = {
-                            "source": source_label,
-                            "ingested_at": datetime.datetime.now().isoformat(timespec="seconds"),
-                        }
-
-                file_draft_rels = [
-                    r for r in written_rels if r.endswith("/data/mail/draft_output.json")
-                ]
-                capture_had_draft_payload = has_json_chan or bool(file_draft_rels)
-                if file_draft_rels:
-                    wrote_new_draft_payload = True
-
-                if capture_valid:
-                    if cand_mtime > float(state.get("last_ingested_download_mtime", 0.0) or 0.0):
-                        state["last_ingested_download_mtime"] = cand_mtime
-                    if rename_done and cand_path and cand_path.exists():
-                        done_path = Path(str(cand_path) + ".done")
-                        cand_path.rename(done_path)
-                        print(f"  + Renamed processed capture -> {done_path.name}")
-                    applier.save_state(state)
-
-    draft_file_rels = [r for r in written_rels if r.endswith("/data/mail/draft_output.json")]
-    effective_json_target = (
-        (paths.projects_root / draft_file_rels[-1]).resolve()
-        if draft_file_rels
-        else targets["JSON"]
+    attempted, valid, had_draft, wrote_draft, written_rels = _run_ingest_phase(
+        args, paths, parser, stager, applier, quarantine_mgr, targets, state
     )
-
-    if wrote_new_draft_payload and not args.draft:
+    draft_rels = [r for r in written_rels if r.endswith("/data/mail/draft_output.json")]
+    eff_json = (paths.projects_root / draft_rels[-1]).resolve() if draft_rels else targets["JSON"]
+    if wrote_draft and not args.draft:
         print("  i Tip: pass '--draft' (hodo --draft) to stage Gmail reply drafts.")
-
     if args.draft:
-        if capture_attempted and not capture_valid:
+        if attempted and not valid:
             sys.exit("  [ABORTED --draft] Capture failed validation; refusing to stage stale JSON.")
-        elif capture_attempted and not capture_had_draft_payload:
+        elif attempted and not had_draft:
             print("  i Skipping --draft: capture had zero [JSON] or draft_output.json payloads.")
-        else:
-            rc = applier.run_rfq_draft_command(
-                effective_json_target, overwrite_drafts=args.draft_overwrite
-            )
-            if rc != 0:
-                sys.exit(rc)
+        elif (rc := applier.run_rfq_draft_command(eff_json, overwrite_drafts=args.draft_overwrite)) != 0:
+            sys.exit(rc)
 
-    tasks = scheduler.parse_todos_file(targets["TODO"])
-    scheduler.compute_schedule(tasks)
-
-    dash_path = paths.domain_todo_dir / f"{args.project}_todo_dashboard.html"
-    ics_path = paths.domain_todo_dir / f"{args.project}_todos.ics"
-    TodoDashboardRenderer().write_html_dashboard(tasks, dash_path, targets["TODO"])
-    TodoIcsWriter().write_ics_calendar(tasks, ics_path)
-    cal_summary = TodoIcsWriter.DEFAULT_CALENDAR_SUMMARY
-
-    touched_projects = sorted(
-        {
-            r.split("/", 1)[0]
-            for r in written_rels
-            if "/" in r and r.split("/", 1)[0] != "config"
-        }
+    tasks_list = scheduler.parse_todos_file(targets["TODO"])
+    scheduler.compute_schedule(tasks_list)
+    dash_path, ics_path, touched, manifest_p = _refresh_post_ingest_views(
+        args, paths, indexer, tasks_list, targets, active_ver, written_rels
     )
-    any_iface = False
-    any_inv = False
-    for proj_name in touched_projects:
-        proj_dir = paths.projects_root / proj_name
-        if not proj_dir.is_dir():
-            continue
-        if (proj_dir / "lib").is_dir() or (proj_dir / "bin").is_dir():
-            indexer.generate_project_interface(proj_name)
-            any_iface = True
-        indexer.generate_project_inventory(proj_name)
-        any_inv = True
-
-    if args.no_ingest:
-        formal_projs = WorkspacePaths.discover_formal_projects(paths.projects_root)
-        if (paths.projects_root / "WORKSPACE_INTERFACE.md").exists() and formal_projs:
-            indexer.generate_workspace_interface(formal_projs)
-        indexer.generate_workspace_inventory(formal_projs if formal_projs else [])
-    else:
-        if any_iface and (paths.projects_root / "WORKSPACE_INTERFACE.md").exists():
-            indexer.generate_workspace_interface()
-        if any_inv and paths.workspace_inventory_path.exists():
-            indexer.generate_workspace_inventory()
-
-    manifest_p = indexer.refresh_workspace_telemetry(active_ver, written_rel_paths=written_rels)
-
-    if args.test and capture_valid:
-        test_targets = touched_projects if touched_projects else ["tasks"]
+    if args.test and valid:
         test_res = HodoBridgeHandler.run_tests_for_projects(
-            paths, test_targets, verbose=args.verbose
+            paths, touched if touched else ["tasks"], verbose=args.verbose
         )
         if not test_res.get("ok", True):
             sys.exit(int(test_res.get("exit_code") or 1))
 
-    open_t = [t for t in tasks if not t.done]
+    open_t = [t for t in tasks_list if not t.done]
     ready_t = [t for t in open_t if not t.open_blockers]
     slipped_t = [t for t in open_t if t.slip_days > 0]
-
     print(
-        f"  + Parsed {len(tasks)} tasks ({len(open_t)} open, "
+        f"  + Parsed {len(tasks_list)} tasks ({len(open_t)} open, "
         f"{len(ready_t)} ready now, {len(slipped_t)} deadline slips)"
     )
     print(f"  + Visual DAG & Gantt : {dash_path}")
     print(f"  + iCalendar (.ics)   : {ics_path}")
     if manifest_p is not None:
         print(f"  + Project Telemetry  : {manifest_p}")
-
     if args.gcal or args.gcal_dry_run:
-        ticklers = TicklerLoader(paths).load()
-        GcalSyncer(paths, calendar_summary=cal_summary).sync_tasks(
-            tasks,
-            ticklers=ticklers,
-            dry_run=bool(args.gcal_dry_run),
+        GcalSyncer(paths, calendar_summary=TodoIcsWriter.DEFAULT_CALENDAR_SUMMARY).sync_tasks(
+            tasks_list, ticklers=TicklerLoader(paths).load(), dry_run=bool(args.gcal_dry_run)
         )
     if args.open and not args.no_open:
         webbrowser.open(dash_path.as_uri())
