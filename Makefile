@@ -5,7 +5,7 @@ include ../.Makefile.inherit
 
 .PHONY: ingest ingest-clip ingest-file ingest-draft serve chatx-serve \
 	status services-install services-uninstall services-status services-restart services-logs \
-	health-run health-serve net-doctor chrome sprint-digest dashboard open gcal normalize-addendum
+	health-run health-serve net-doctor chrome sprint-digest dashboard open gcal gcal-dry normalize-addendum
 
 ingest: ## Ingest newest unprocessed gemini-code download from ~/Downloads (hodo)
 	@$(PYTHON) "$(PROJECT_DIR)/bin/sync_todos.py" $(ARGS)
@@ -66,6 +66,9 @@ open: ## Rebuild SVG DAG/Gantt HTML dashboard and open in default browser
 
 gcal: ## Sync scheduled open tasks to dedicated secondary Google Calendar
 	@$(PYTHON) "$(PROJECT_DIR)/bin/sync_todos.py" --no-ingest --gcal $(ARGS)
+
+gcal-dry: ## Dry-run Google Calendar sync for open tasks and domain ticklers
+	@$(PYTHON) "$(PROJECT_DIR)/bin/sync_todos.py" --no-ingest --gcal --gcal-dry-run
 
 normalize-addendum: ## Normalize symbolic delta tags inside hcip_master_v[N]_addendum.md
 	@$(PYTHON) "$(PROJECT_DIR)/bin/sync_todos.py" --no-ingest --normalize-addendum $(ARGS)

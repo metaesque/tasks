@@ -1,14 +1,14 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
+Scope: tasks | Listed Files: 358 (19.70M) | Collapsed Cache Dirs: 4 (363 files)
 
-## tasks (5 files, 16.4K)
+## tasks (5 files, 16.5K)
 - .gitignore | 1.3K 73L 12-27
 - LICENSE | 10.5K 190L 12-27
-- Makefile | 3.6K 71L 12-26
-- project.json | 446B 23L 12-26 | json:dict(schema_version,name,version,+5)
+- Makefile | 3.8K 74L 12-29
+- project.json | 446B 23L 12-29 | json:dict(schema_version,name,version,+5)
 - README.md | 528B 21L 12-27
 
-## tasks/bin (20 files, 222.5K)
+## tasks/bin (20 files, 222.9K)
 - bump_version.py | 8.2K 238L 12-26 | cli; fn:build_parser,select_highest_semver,read_versions,+2
 - bundle_project.py | 10.2K 306L 12-27 | cli; fn:build_parser,main
 - chatx_bridge.py | 17.5K 484L 12-26 | cli; fn:raise_nofile_limit,run_self_check,build_parser,+1
@@ -28,19 +28,19 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 - run_tests.py | 13.2K 386L 12-26 | cli; fn:run_python_suite,run_js_suite,persist_test_run_artifacts,+3
 - scan_workspace.py | 9.9K 288L 12-26 | cli; fn:build_parser,copy_to_clipboard,main
 - setup_gcloud_probe_ro.py | 3.4K 95L 12-27 | cli; fn:build_parser,main
-- sync_todos.py | 24.7K 592L 12-26 | cli; fn:build_parser,read_clipboard_capture,main
+- sync_todos.py | 25.1K 603L 12-29 | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (7 files, 13.48M)
+## tasks/data (7 files, 13.61M)
 - .gitignore | 152B 11L 12-26
-- file_attributions.json | 1.18M 28287L 12-29
-- index_mtime_cache.json | 1.77M 227L 12-29
-- operator_runbook.json | 274.8K 6479L 12-26 | json:dict(schema_version,updated_at,sprints)
-- OPERATOR_RUNBOOK.md | 186.0K 3252L 12-26
+- file_attributions.json | 1.20M 28767L 12-30
+- index_mtime_cache.json | 1.78M 227L 12-30
+- operator_runbook.json | 277.1K 6545L 12-29 | json:dict(schema_version,updated_at,sprints)
+- OPERATOR_RUNBOOK.md | 187.4K 3284L 12-29
 - RECENT_FEATURES.md | 120.7K 2298L 12-24
-- symbol_index.json | 9.96M large 12-29
-- [cache/archive] handoffs/ | 4 files, 44.2K (collapsed)
-- [cache/archive] logs/ | 9 files, 18.38M (collapsed)
-- [cache/archive] sprints/ | 345 files, 10.18M (collapsed)
+- symbol_index.json | 10.06M large 12-30
+- [cache/archive] handoffs/ | 5 files, 55.8K (collapsed)
+- [cache/archive] logs/ | 9 files, 19.24M (collapsed)
+- [cache/archive] sprints/ | 346 files, 10.21M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
 ## tasks/data/health (1 files, 3.9K)
@@ -49,17 +49,17 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 ## tasks/data/network (1 files, 505B)
 - metaclaw_network.pac | 505B bin 12-17
 
-## tasks/docs (8 files, 440.5K)
+## tasks/docs (8 files, 442.8K)
 - AGENTS.md | 2.4K 37L 12-26
 - CHANGELOG.md | 38.4K 658L 12-24
-- CLI.md | 25.6K 442L 12-27
+- CLI.md | 25.8K 444L 12-30
 - DECISIONS.md | 10.5K 167L 12-25
 - DESIGN.md | 7.8K 129L 12-26
 - IMPLEMENTATION.md | 1.8K 34L 12-26
-- INTERFACE.md | 352.7K 2328L 12-29
+- INTERFACE.md | 354.9K 2344L 12-30
 - ROADMAP.md | 1.2K 23L 12-26
 
-## tasks/lib/python/mxy/tasks (151 files, 3.07M)
+## tasks/lib/python/mxy/tasks (152 files, 3.09M)
 - __init__.py | 2.9K 92L 12-26 | cls:_TodoPackageModule(0m)
 - AddendumNumberer.py | 4.4K 106L 11-17 | ✓test; cls:AddendumNumberer(3m:get_counters,assign_ids,normalize_file_in_place)
 - AppendDirectiveApplier.py | 20.8K 465L 12-26 | ✓test; cls:AppendDirectiveApplier(8m:supports_path,parse_append_tag_arg,validate_append_directive,normalize_for_dedup,compute_append_hash,is_already_in_tail,apply_append_entries,reconcile_parse_result)
@@ -120,12 +120,12 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 - ExecRunner.py | 25.7K 655L 12-26 | ✓test; cls:ExecRunner(8m:logs_dir,build_exec_env,refresh_workspace_state,format_exec_reply,run_item,run_ad_hoc,kill_running,execute_http_action)
 - FileAttributionLedger.py | 17.9K 449L 12-26 | ✓test; cls:FileAttributionLedger(14m:compute_sha256,compute_file_sha256,is_generated_doc_path,filter_generated_doc_blocks,load,get_attribution,list_sprint_paths,record_writes,+6)
 - FormDirectiveParser.py | 9.9K 246L 12-22 | ✓test; cls:FormDirectiveParser(5m:isSensitiveFieldKey,scanRawFormBlocks,validateFieldEntry,parseFormJson,reconcileParseResult)
-- GcalSyncer.py | 5.6K 140L 12-26 | ✓test; cls:GcalSyncer(1m:sync_tasks)
+- GcalSyncer.py | 14.8K 365L 12-29 | ✓test; cls:GcalSyncer(6m:resolve_credentials_path,resolve_token_path,compute_payload_hash,build_task_event,build_tickler_event,sync_tasks)
 - GcloudProbeConfigurator.py | 12.3K 347L 12-27 | ✓test; cls:GcloudProbeConfigurator(8m:probe_ro_dir,key_file_path,meta_file_path,resolve_gcloud_binary,format_sa_email,build_provisioning_plan,provision,verify_probe_smoke)
 - GeminiChatArchiveService.py | 36.8K 749L 12-26 | ✓test; cls:GeminiChatArchiveService(14m:get_chat_lock,is_chat_shorthand,parse_chat_shorthand,discover_accounts,flush_pending_turns,enqueue_archive_turn,handle_archive_chat,handle_archive_turn,+6)
 - GitignoreHygieneVerifier.py | 26.0K 696L 12-27 | ✓test; cli; cls:GitignoreHygieneVerifier(4m:collect_unmasked_probes,check_ignored_paths,verify_workspace,format_report); fn:build_parser,main
 - GitThreeWayMerger.py | 20.1K 413L 12-26 | ✓test; cls:GitThreeWayMerger(10m:compute_sha256,has_cached_sha,cache_base_text,cache_files,lookup_base_text,merge_texts,consume_staged_merge,merge_file_write,+2)
-- HodoBridgeHandler.py | 38.9K 632L 12-26 | ✓test; cls:HodoBridgeHandler(35m:execute_count_tokens_request,execute_batch_preflight_request,compute_sha12_text,parse_bundle_manifest_entries,inspect_high_risk_operations,load_canonical_prompts,load_prompt_registry_response,ensure_fresh_project_bundles,+27)
+- HodoBridgeHandler.py | 38.9K 632L 12-29 | ✓test; cls:HodoBridgeHandler(35m:execute_count_tokens_request,execute_batch_preflight_request,compute_sha12_text,parse_bundle_manifest_entries,inspect_high_risk_operations,load_canonical_prompts,load_prompt_registry_response,ensure_fresh_project_bundles,+27)
 - IncrementalIndexCache.py | 24.3K 555L 12-27 | ✓test; cls:IncrementalIndexCache(10m:load,save,computeProjectSignature,computeRootSignature,isProjectFresh,syncProject,stitchWorkspaceInterface,stitchWorkspaceCli,+2)
 - IncrementalTestImpactResolver.py | 20.5K 426L 12-26 | ✓test; cls:IncrementalTestImpactResolver(5m:is_foundation_file,resolve_mirror_test,resolve,stage_env_filter,get_project_tests)
 - IngestReceiptAuditor.py | 24.9K 640L 12-29 | ✓test; cls:IngestReceiptAuditor(10m:parseMergeOptions,snapshotPreState,buildPendingStatus,evaluatePendingGuard,buildReceipts,emitStartLog,emitCommitLogs,emitQuarantineLog,+2)
@@ -200,6 +200,7 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 - TestLineFormatter.py | 23.7K 618L 12-26 | ✓test; cls:TestLineFormatter(16m:is_verbose_enabled,middle_elide,normalize_class_name,normalize_method_name,split_test_id,format_test_id,format_test_row,format_captured_output,+8)
 - TestMethodAnchorVerifier.py | 20.6K 528L 12-26 | ✓test; cls:TestMethodAnchorVerifier(9m:is_test_file_path,is_single_sut_enabled,resolve_sut_mirror_path,extract_sut_method_names,has_meaningful_assertion,inspect_python_source,inspect_js_source,inspect_candidate_deltas,+1)
 - TestOutputStreamMux.py | 14.5K 351L 12-26 | ✓test; cls:TestOutputStreamMux(5m:emitChunk,renderSortedGroup,emitLine,drainSelector,multiplexSpecs)
+- TicklerLoader.py | 12.2K 308L 12-29 | ✓test; cls:TicklerLoader(6m:parse_iso_date,load_json,load_markdown,deduplicate,to_event_dict,load)
 - TodoDagScheduler.py | 12.7K 303L 12-26 | ✓test; cls:TodoDagScheduler(6m:is_valid_id_token,parse_task_bullet,extract_explicit_task_id,get_existing_task_ids,parse_todos_file,compute_schedule)
 - TodoDashboardRenderer.py | 28.5K 631L 12-26 | ✓test; cls:TodoDashboardRenderer(5m:task_palette,build_svg_dag,build_svg_gantt,render_html_dashboard,write_html_dashboard)
 - TodoIcsWriter.py | 3.2K 84L 12-27 | ✓test; cls:TodoIcsWriter(3m:ics_escape,render_ics_calendar,write_ics_calendar)
@@ -218,7 +219,7 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 - HealthMatrixAssets.py | 12.0K 259L 12-17 | ✓test; cls:HealthMatrixAssets(8m:escape,openTag,closeTag,wrapTag,renderSparklineSvg,renderCss,renderJs,renderDocument)
 - HealthPortalServer.py | 15.0K 372L 12-26 | ✓test; cls:HealthPortalServer(7m:resolvePort,discoverCanaryDomains,buildSummary,listActions,executeAction,dispatchRequest,createHttpServer)
 
-## tasks/tests/python/mxy/tasks (156 files, 2.25M)
+## tasks/tests/python/mxy/tasks (157 files, 2.28M)
 - __init__.py | 1.0K 29L 12-26
 - TestAddendumNumberer.py | 1.6K 46L 12-26 | cli; cls:TestAddendumNumberer(2m)
 - TestAppendDirectiveApplier.py | 7.1K 167L 12-26 | cli; cls:TestAppendDirectiveApplier(8m)
@@ -281,7 +282,7 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 - TestExecRunner.py | 18.3K 501L 12-26 | cli; cls:TestExecRunner(10m)
 - TestFileAttributionLedger.py | 13.5K 319L 12-26 | cli; cls:TestFileAttributionLedger(7m)
 - TestFormDirectiveParser.py | 6.3K 163L 12-27 | cli; cls:TestFormDirectiveParser(6m)
-- TestGcalSyncer.py | 844B 28L 12-26 | cli; cls:TestGcalSyncer(1m)
+- TestGcalSyncer.py | 16.2K 409L 12-29 | cli; cls:_FakeReq(1m),_FakeCalendarsApi(1m),+4
 - TestGcloudProbeConfigurator.py | 4.6K 120L 12-27 | cli; cls:_FakeSmokeRunner(1m),TestGcloudProbeConfigurator(1m)
 - TestGeminiChatArchiveService.py | 32.4K 747L 12-27 | cli; cls:TestGeminiChatArchiveService(15m)
 - TestGitignoreHygieneVerifier.py | 19.7K 438L 12-27 | cli; cls:TestGitignoreHygieneVerifier(12m)
@@ -364,6 +365,7 @@ Scope: tasks | Listed Files: 356 (19.53M) | Collapsed Cache Dirs: 4 (361 files)
 - TestTestLineFormatter.py | 20.7K 480L 12-26 | cli; cls:TestTestLineFormatter(13m)
 - TestTestMethodAnchorVerifier.py | 12.4K 294L 12-26 | cli; cls:TestTestMethodAnchorVerifier(10m)
 - TestTestOutputStreamMux.py | 8.9K 209L 12-26 | cli; cls:TestTestOutputStreamMux(8m)
+- TestTicklerLoader.py | 6.6K 154L 12-29 | cli; cls:TestTicklerLoader(4m)
 - TestTodoDagScheduler.py | 1.7K 43L 12-26 | cli; cls:TestTodoDagScheduler(1m)
 - TestTodoDashboardRenderer.py | 2.0K 63L 12-26 | cli; cls:TestTodoDashboardRenderer(1m)
 - TestTodoIcsWriter.py | 1.6K 52L 12-27 | cli; cls:TestTodoIcsWriter(1m)

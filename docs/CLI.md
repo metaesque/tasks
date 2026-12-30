@@ -24,6 +24,7 @@ Auto-generated Zero-CWD CLI and Make target index for tasks.
 - **make -C tasks dashboard** - Rebuild SVG DAG/Gantt HTML dashboard, .ics feed & project_state.json without ingesting
 - **make -C tasks open** - Rebuild SVG DAG/Gantt HTML dashboard and open in default browser
 - **make -C tasks gcal** - Sync scheduled open tasks to dedicated secondary Google Calendar
+- **make -C tasks gcal-dry** - Dry-run Google Calendar sync for open tasks and domain ticklers
 - **make -C tasks normalize-addendum** - Normalize symbolic delta tags inside hcip_master_v[N]_addendum.md
 - **Inherited (.Makefile.inherit):** help, test, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
 
@@ -440,3 +441,4 @@ Auto-generated Zero-CWD CLI and Make target index for tasks.
   - --open - Open dashboard HTML in browser
   - --no-open - Suppress browser open
   - --gcal - Sync scheduled tasks to Google Calendar
+  - --gcal-dry-run - Preview Google Calendar sync counts without mutating remote events

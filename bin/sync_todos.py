@@ -37,6 +37,7 @@ from mxy.tasks.InterfaceGenerator import InterfaceGenerator  # noqa: E402
 from mxy.tasks.IssueBundleRecorder import IssueBundleRecorder  # noqa: E402
 from mxy.tasks.LedgerApplier import LedgerApplier  # noqa: E402
 from mxy.tasks.QuarantineManager import QuarantineManager  # noqa: E402
+from mxy.tasks.TicklerLoader import TicklerLoader  # noqa: E402
 from mxy.tasks.TodoDagScheduler import TodoDagScheduler  # noqa: E402
 from mxy.tasks.TodoDashboardRenderer import TodoDashboardRenderer  # noqa: E402
 from mxy.tasks.TodoIcsWriter import TodoIcsWriter  # noqa: E402
@@ -144,6 +145,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--open", action="store_true", help="Open dashboard HTML in browser")
     ap.add_argument("--no-open", action="store_true", help="Suppress browser open")
     ap.add_argument("--gcal", action="store_true", help="Sync scheduled tasks to Google Calendar")
+    ap.add_argument(
+        "--gcal-dry-run",
+        action="store_true",
+        help="Preview Google Calendar sync counts without mutating remote events",
+    )
     return ap
 
 
@@ -582,8 +588,13 @@ def main() -> None:
     if manifest_p is not None:
         print(f"  + Project Telemetry  : {manifest_p}")
 
-    if args.gcal:
-        GcalSyncer(paths, calendar_summary=cal_summary).sync_tasks(tasks)
+    if args.gcal or args.gcal_dry_run:
+        ticklers = TicklerLoader(paths).load()
+        GcalSyncer(paths, calendar_summary=cal_summary).sync_tasks(
+            tasks,
+            ticklers=ticklers,
+            dry_run=bool(args.gcal_dry_run),
+        )
     if args.open and not args.no_open:
         webbrowser.open(dash_path.as_uri())
 

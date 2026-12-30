@@ -1,6 +1,6 @@
 # tasks Project Interface Index
 
-Auto-generated on 2026-12-29 20:26:56. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-30 08:29:47. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -873,13 +873,17 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseFormJson(cls, raw_body: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]] - Parse and validate one [FORM] JSON object payload.
   - reconcileParseResult(cls, raw_text: str, parse_res: Dict[str, Any]) -> Dict[str, Any] - Parse [FORM] blocks into parse_res without touching disk write channels.
 
-### tasks/lib/python/mxy/tasks/GcalSyncer.py (140 lines, 5,782 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestGcalSyncer.py))
+### tasks/lib/python/mxy/tasks/GcalSyncer.py (365 lines, 15,193 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestGcalSyncer.py))
 
-- Summary: Optional OAuth2 Google Calendar API idempotent upsert for scheduled tasks.
-- WMC Imports: mxy.tasks.TaskItem (TaskItem), mxy.tasks.WorkspacePaths (WorkspacePaths)
-- Class GcalSyncer - Upserts scheduled TaskItems onto a dedicated secondary Google Calendar.
-  - __init__(self, paths: WorkspacePaths, calendar_summary: str = '') -> None - Configure workspace credential lookup paths and target calendar summary.
-  - sync_tasks(self, tasks: List[TaskItem]) -> None - Authenticate via OAuth Desktop credentials and upsert scheduled events.
+- Summary: Optional OAuth2 Google Calendar API v3 idempotent sync for tasks and ticklers.
+- Class GcalSyncer - Upserts open TaskItems and domain ticklers onto a secondary Google Calendar.
+  - __init__(self, paths: WorkspacePaths, calendar_summary: str = '', home_dir: Optional[Path] = None) -> None - Configure workspace lookup paths, home directory seam, and calendar name.
+  - resolve_credentials_path(self) -> Optional[Path] - Resolve gcal_credentials.json checking 0600 ~/.config/mxy first.
+  - resolve_token_path(self) -> Tuple[Optional[Path], Path] - Return (existing_token_path, canonical_mxy_write_path) for OAuth tokens.
+  - compute_payload_hash(cls, body: Mapping[str, Any]) -> str - Compute deterministic SHA-256 digest of a Calendar event payload.
+  - build_task_event(cls, task: TaskItem) -> Dict[str, Any] - Build a Google Calendar v3 event body with payload hash for a TaskItem.
+  - build_tickler_event(cls, tickler: Mapping[str, Any]) -> Optional[Dict[str, Any]] - Build a Google Calendar v3 all-day event body with hash for a tickler.
+  - sync_tasks(self, tasks: List[TaskItem], ticklers: Optional[Sequence[Mapping[str, Any]]] = None, dry_run: bool = False, prune_stale: bool = True, service: Optional[Any] = None) -> Dict[str, Any] - Sync open tasks and ticklers to Google Calendar and return summary counts.
 
 ### tasks/lib/python/mxy/tasks/GcloudProbeConfigurator.py (347 lines, 12,598 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestGcloudProbeConfigurator.py))
 
@@ -2076,6 +2080,18 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - emitLine(cls, st: Dict[str, Any], raw_line: str, fmt_cls: Any, meta_prefix: Optional[str], write_fn: Callable[[str], None], sort_classes: bool = False, mux_state: Optional[Dict[str, Any]] = None) -> None - Parse worker metadata/row counts and buffer or stream one completed line.
   - drainSelector(cls, sel: selectors.BaseSelector, states: List[Dict[str, Any]], fmt_cls: Any, meta_prefix: Optional[str], write_fn: Callable[[str], None], sort_classes: bool = False) -> None - Drain non-blocking worker pipes until EOF using incremental UTF-8 decoding.
   - multiplexSpecs(cls, specs: Sequence[Tuple[List[str], Path, Optional[Dict[str, str]]]], log_parts: Optional[List[str]] = None, emit_live: bool = True, meta_prefix: Optional[str] = None, live_stream: Optional[Any] = None, sort_classes: bool = False, section_groups: Optional[Sequence[Tuple[str, int]]] = None) -> Tuple[List[int], List[Dict[str, Any]]] - Spawn worker specs, stream or sort output, and return exit codes and metadata.
+
+### tasks/lib/python/mxy/tasks/TicklerLoader.py (308 lines, 12,455 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestTicklerLoader.py))
+
+- Summary: Domain tickler loader merging curated JSON and Markdown ledgers into events.
+- Class TicklerLoader - Loads, deduplicates, and normalizes domain ticklers into all-day events.
+  - __init__(self, paths: Optional[WorkspacePaths] = None, json_path: Optional[Path] = None, md_path: Optional[Path] = None) -> None - Bind zero-CWD workspace paths and optional tickler ledger overrides.
+  - parse_iso_date(cls, raw_due: Any) -> Optional[datetime.date] - Parse leading YYYY-MM-DD calendar date or return None if invalid.
+  - load_json(self, path: Optional[Path] = None) -> List[Dict[str, Any]] - Parse curated_ticklers.json records into raw normalized dictionaries.
+  - load_markdown(self, path: Optional[Path] = None) -> List[Dict[str, Any]] - Parse dated obligations and provenance from FUTURE_TICKLERS.md.
+  - deduplicate(cls, json_items: Sequence[Mapping[str, Any]], md_items: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]] - Deduplicate ticklers by ID, preferring JSON fields with merged provenance.
+  - to_event_dict(cls, item: Mapping[str, Any]) -> Optional[Dict[str, Any]] - Normalize a dated tickler record into an all-day calendar event dict.
+  - load(self) -> List[Dict[str, Any]] - Load, deduplicate, and return normalized all-day tickler event dicts.
 
 ### tasks/lib/python/mxy/tasks/TodoDagScheduler.py (303 lines, 12,991 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestTodoDagScheduler.py))
 
