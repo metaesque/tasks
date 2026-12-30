@@ -45,7 +45,9 @@ class TestGitignoreHygieneVerifier(unittest.TestCase):
         res = verifier.verify_workspace()
         self.assertTrue(res["ok"], msg=verifier.format_report(res))
         self.assertEqual(res["violations"], [])
-        self.assertEqual(main(["--projects-root", str(PROJECTS_ROOT), "todo", "gemx"]), 0)
+        self.assertEqual(
+            main(["--projects-root", str(PROJECTS_ROOT), "tasks", "chatx"]), 0
+        )
 
         root_mk = (PROJECTS_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertTrue("sync-prompts:" in root_mk)

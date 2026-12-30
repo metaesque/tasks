@@ -196,19 +196,31 @@ class BridgeVendorAndIndexSyncer:
     def autoSyncPromptCatalogs(
         cls, paths: WorkspacePaths, written_rels: Sequence[str]
     ) -> List[str]:
-        """Compile MV3 prompts_catalog.json files when config/prompts/ changes."""
-        if not any(r.startswith("config/prompts/") for r in written_rels):
+        """Compile MV3 prompts_catalog.json files and prune config/prompts backups."""
+        prompts_dir = paths.projects_root / "config" / "prompts"
+        if not prompts_dir.is_dir():
             return []
-        if not (paths.projects_root / "config" / "prompts").is_dir():
+        suffixes = workspace.PromptSyncEngine.BACKUP_SUFFIXES
+        has_backups = any(
+            cand.is_file() and cand.name.endswith(suffixes)
+            for cand in prompts_dir.rglob("*")
+        )
+        if not has_backups and not any(
+            r.startswith("config/prompts/") for r in written_rels
+        ):
             return []
         try:
-            res = workspace.PromptSyncEngine(projects_root=paths.projects_root).syncTargets()
+            res = workspace.PromptSyncEngine(
+                projects_root=paths.projects_root
+            ).syncTargets(prune_stale=True)
         except Exception:
             return []
         synced = list(res.get("written") or [])
-        if synced:
+        pruned = list(res.get("pruned") or [])
+        if synced or pruned:
             print(
-                f"  + [sync-prompts] Auto-synced {len(synced)} prompt catalog(s)",
+                f"  + [sync-prompts] Auto-synced {len(synced)} prompt catalog(s) "
+                f"(pruned {len(pruned)})",
                 flush=True,
             )
         return synced

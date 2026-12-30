@@ -11,6 +11,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from mxy.core import workspace  # BacktickPolicy
+
 
 class CodeValidator:
     """Validates and optionally formats Python, JSON, JS, and Markdown payloads."""
@@ -201,7 +203,11 @@ class CodeValidator:
         clean_rel = str(rel_path or "").strip().replace("\\", "/").lstrip("./")
         ban_inline_ticks = clean_rel == "AGENTS.md" or clean_rel.endswith("/docs/AGENTS.md")
         in_fence, fence_ch, fence_len = False, "", 0
-        violations: List[str] = []
+        violations: List[str] = (
+            workspace.BacktickPolicy.formatErrors(rel_path, norm_text)
+            if ban_inline_ticks
+            else []
+        )
         for idx, raw_ln in enumerate(norm_text.splitlines(), 1):
             m_fence = cls.MD_FENCE_RE.match(raw_ln)
             if m_fence:
@@ -217,13 +223,6 @@ class CodeValidator:
                 continue
             if in_fence:
                 continue
-            if ban_inline_ticks and "`" in raw_ln:
-                m_tick = cls.INLINE_BACKTICK_SPAN_RE.search(raw_ln)
-                snippet = m_tick.group(1)[:32] if m_tick else "`"
-                violations.append(
-                    f"Markdown inline backtick forbidden in [FILE:{rel_path}] "
-                    f"line {idx}: remove inline backticks around {snippet!r}."
-                )
             m_bold = cls.MD_BOLD_LEAD_IN_RE.match(raw_ln)
             if m_bold:
                 label = m_bold.group(1).strip().rstrip(":").strip()

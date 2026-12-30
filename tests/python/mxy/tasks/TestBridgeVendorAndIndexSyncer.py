@@ -149,18 +149,31 @@ class TestBridgeVendorAndIndexSyncer(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "compactorx/manifest.json").read_text(encoding="utf-8"))["version"], "1.2.1")
 
     def test_auto_sync_prompt_catalogs(self) -> None:
-        """Compiles prompts_catalog.json when config/prompts/ files are written."""
+        """Compiles prompts_catalog.json and prunes .bak clutter in config/prompts."""
         p_dir = self.root / "config" / "prompts"
-        p_dir.mkdir(parents=True, exist_ok=True)
+        prof_dir = p_dir / "profiles"
+        prof_dir.mkdir(parents=True, exist_ok=True)
         (p_dir / "hello_flow.md").write_text("# Hello\n\nBody.\n", encoding="utf-8")
         self.assertEqual(
-            tasks.BridgeVendorAndIndexSyncer.autoSyncPromptCatalogs(self.paths, ["alpha/lib/a.py"]),
+            tasks.BridgeVendorAndIndexSyncer.autoSyncPromptCatalogs(
+                self.paths, ["alpha/lib/a.py"]
+            ),
             [],
         )
+        bak_file = prof_dir / "local_farm.md.bak"
+        bak_file.write_text("stale backup\n", encoding="utf-8")
         written = tasks.BridgeVendorAndIndexSyncer.autoSyncPromptCatalogs(
             self.paths, ["config/prompts/hello_flow.md"]
         )
         self.assertIn("chatx/data/prompts_catalog.json", written)
+        self.assertFalse(bak_file.exists())
+
+        # Also sweeps residual prompt backups even when written_rels targets code
+        bak_file.write_text("residual backup\n", encoding="utf-8")
+        tasks.BridgeVendorAndIndexSyncer.autoSyncPromptCatalogs(
+            self.paths, ["alpha/lib/a.py"]
+        )
+        self.assertFalse(bak_file.exists())
 
     def test_should_defer_workspace_interface(self) -> None:
         """Defers during active intermediate batches and flushes at Stage-4 or non-sprint."""

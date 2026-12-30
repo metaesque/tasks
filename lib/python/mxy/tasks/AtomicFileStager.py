@@ -444,16 +444,22 @@ class AtomicFileStager:
 
             old_mode: Optional[int] = None
             bak_note = ""
+            is_prompt_file = disp_rel.startswith("config/prompts/")
+            bak_path = Path(str(target_path) + ".bak")
             if target_path.exists():
                 old_stat = target_path.stat()
                 old_mode = stat.S_IMODE(old_stat.st_mode)
                 existing_body = target_path.read_text(encoding="utf-8", errors="replace")
                 if existing_body == valid_body:
+                    if is_prompt_file:
+                        bak_path.unlink(missing_ok=True)
                     print(f"  i [FILE] unchanged (already identical on disk): {disp_rel}")
                     continue
-                bak_path = Path(str(target_path) + ".bak")
-                shutil.copy2(target_path, bak_path)
-                bak_note = f"; backup -> {bak_path.name}"
+                if is_prompt_file:
+                    bak_path.unlink(missing_ok=True)
+                else:
+                    shutil.copy2(target_path, bak_path)
+                    bak_note = f"; backup -> {bak_path.name}"
 
             tmp_path = Path(str(target_path) + ".tmp")
             tmp_path.write_text(valid_body, encoding="utf-8")

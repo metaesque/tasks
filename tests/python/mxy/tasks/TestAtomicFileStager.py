@@ -304,6 +304,40 @@ class TestAtomicFileStager(unittest.TestCase):
             self.assertEqual(w_rst, 0)
             self.assertEqual(stager_b3.inspect_pending_parts(None)[0]["missing_parts"], [2, 3])
 
+    def test_write_files_prompts(self) -> None:
+        """Skip .bak creation under config/prompts/ while keeping code .bak backups."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            (root / "tasks" / "bin").mkdir(parents=True)
+            prof_dir = root / "config" / "prompts" / "profiles"
+            prof_dir.mkdir(parents=True)
+            paths = WorkspacePaths(projects_root=root)
+            paths.ensure_dirs()
+            stager = AtomicFileStager(paths)
+
+            code_p = root / "tasks" / "bin" / "tool.py"
+            code_p.write_text("X = 1\n", encoding="utf-8")
+            prompt_p = prof_dir / "local_farm.md"
+            prompt_p.write_text("# v1\n", encoding="utf-8")
+            stale_bak = prof_dir / "local_farm.md.bak"
+            stale_bak.write_text("# stale\n", encoding="utf-8")
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                written, rels = stager.write_files(
+                    [
+                        ("tasks/bin/tool.py", code_p, "X = 2\n"),
+                        ("config/prompts/profiles/local_farm.md", prompt_p, "# v2\n"),
+                    ],
+                    "test-turn",
+                )
+            self.assertEqual(written, 2)
+            self.assertEqual(
+                rels,
+                ["tasks/bin/tool.py", "config/prompts/profiles/local_farm.md"],
+            )
+            self.assertTrue((root / "tasks" / "bin" / "tool.py.bak").is_file())
+            self.assertFalse(stale_bak.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

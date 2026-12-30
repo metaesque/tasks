@@ -53,7 +53,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - lookupStatus(cls, paths: WorkspacePaths, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, account: str = '', expected_total: Optional[int] = None, qs_loader: Optional[Callable[[Path], Optional[Dict[str, Any]]]] = None, archive_cls: Any = None) -> Dict[str, Any] - Return O(1) archived_turns and saving_turns status for chat_id or chat_scope.
   - enrichResponse(cls, svc: Any, resp: Dict[str, Any], chat_id: str, account: str = '', pending_turn: Optional[int] = None) -> Dict[str, Any] - Attach O(1) archived_turns and saving_turns onto an archive route response.
 
-### tasks/lib/python/mxy/tasks/AtomicFileStager.py (693 lines, 31,826 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestAtomicFileStager.py))
+### tasks/lib/python/mxy/tasks/AtomicFileStager.py (699 lines, 32,104 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestAtomicFileStager.py))
 
 - Summary: Atomic [FILE] writer, multi-turn PART=k/N assembler, and draft_output.json writer.
 - WMC Imports: mxy.tasks.CodeValidator (CodeValidator), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.SprintStateLedger (SprintStateLedger)
@@ -457,7 +457,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - readLastTestStatus(cls, paths: WorkspacePaths, include_output: bool = False, session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None, bridge_cls: Any = None) -> Dict[str, Any] - Load sharded per-chat/session test status without unscoped fallback.
   - executeAckTestRun(cls, paths: WorkspacePaths, mtime: Optional[Any] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None, bridge_cls: Any = None, test_run_id: Optional[Any] = None) -> Tuple[int, Dict[str, Any]] - Mark target sharded (or explicit CLI) last_test_run.json acknowledged.
 
-### tasks/lib/python/mxy/tasks/BridgeVendorAndIndexSyncer.py (408 lines, 16,874 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeVendorAndIndexSyncer.py))
+### tasks/lib/python/mxy/tasks/BridgeVendorAndIndexSyncer.py (420 lines, 17,304 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeVendorAndIndexSyncer.py))
 
 - Summary: Vendor sync, prompt catalog compilation, & post-write index refresh collaborator.
 - WMC Imports: mxy.core (workspace)
@@ -465,7 +465,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveVendorEngineCls(bridge_cls: Any = None) -> Any - Resolve VendorSyncEngine via bridge_cls module globals when patched in tests.
   - collectProjectsToSync(cls, paths: WorkspacePaths, src_dir: Path, cfg: Dict[str, Any], written_rels: Sequence[str], sync_common_targets: Optional[Sequence[str]]) -> List[str] - Select downstream projects needing @mxy/core JS vendor sync.
   - autoSyncCommonVendors(cls, paths: WorkspacePaths, written_rels: Sequence[str], sync_common_targets: Optional[Sequence[str]] = None, bridge_cls: Any = None) -> List[str] - Sync @mxy/core JS vendor copies, stamp attributions, and bump MV3 SemVer.
-  - autoSyncPromptCatalogs(cls, paths: WorkspacePaths, written_rels: Sequence[str]) -> List[str] - Compile MV3 prompts_catalog.json files when config/prompts/ changes.
+  - autoSyncPromptCatalogs(cls, paths: WorkspacePaths, written_rels: Sequence[str]) -> List[str] - Compile MV3 prompts_catalog.json files and prune config/prompts backups.
   - shouldDeferWorkspaceInterface(cls, paths: WorkspacePaths, origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None, origin_chat_scope: Optional[str] = None, sprint_id: Optional[str] = None, batch_id: Optional[str] = None, pending_parts: Optional[Sequence[Dict[str, Any]]] = None) -> bool - Return True during intermediate active-sprint batches; False at Stage-4 or non-sprint.
   - refreshIndexesAfterWrite(cls, paths: WorkspacePaths, indexer: InterfaceGenerator, active_ver: int, touched_projects: Sequence[str], eff_written: List[str], route_label: str, origin_session_id: Optional[str], origin_tab_id: Optional[Any], bridge_cls: Any = None, origin_chat_scope: Optional[str] = None, sprint_id: Optional[str] = None, batch_id: Optional[str] = None, defer_workspace_interface: Optional[bool] = None) -> Tuple[int, int] - Refresh project and workspace interface, CLI, and inventory docs.
 
@@ -658,10 +658,10 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - planAffectedSpecs(cls, projects_root: Path, raw_affected: Sequence[Any], explicit_projects: Optional[Sequence[str]] = None, all_projects: bool = False) -> Dict[str, Any] - Resolve --affected paths into run_tests project_specs and escalation notices.
   - formatSlowestReport(cls, limit: int, class_timings: Mapping[str, int], method_timings: Sequence[Tuple[str, int]] = ()) -> str - Format a deterministic <= 80-col top-N slowest classes and tests report.
 
-### tasks/lib/python/mxy/tasks/CodeValidator.py (744 lines, 33,077 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestCodeValidator.py))
+### tasks/lib/python/mxy/tasks/CodeValidator.py (743 lines, 32,862 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestCodeValidator.py))
 
 - Summary: In-memory text normalizer, 80-col formatter, and syntax validator for Mode B.
-- WMC Imports: mxy.tasks.TestMethodAnchorVerifier (TestMethodAnchorVerifier), mxy.tasks.ProjectLocalCapResolver (ProjectLocalCapResolver), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.SymbolPatchApplier (SymbolPatchApplier)
+- WMC Imports: mxy.core (workspace), mxy.tasks.TestMethodAnchorVerifier (TestMethodAnchorVerifier), mxy.tasks.ProjectLocalCapResolver (ProjectLocalCapResolver), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.SymbolPatchApplier (SymbolPatchApplier)
 - Class CodeValidator - Validates and optionally formats Python, JSON, JS, and Markdown payloads.
   - __init__(self, which_fn: Optional[Callable[[str], Optional[str]]] = None, run_cmd: Optional[Callable[..., subprocess.CompletedProcess[str]]] = None, auto_format: bool = False) -> None - Bind optional binary lookup, subprocess runner, and ingest auto_format flag.
   - clear_js_syntax_cache(cls) -> None - Clear the in-memory JavaScript syntax validation cache.
