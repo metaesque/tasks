@@ -11,6 +11,7 @@ from mxy.tasks.CaptureParser import CaptureParser
 from mxy.tasks.CodeValidator import CodeValidator
 from mxy.tasks.LedgerApplier import LedgerApplier
 from mxy.tasks.WorkspacePaths import WorkspacePaths
+from .QuarantineBatchLedger import QuarantineBatchLedger
 
 
 class QuarantineManager:
@@ -385,14 +386,18 @@ class QuarantineManager:
         return unpacked_files, patch_records, extra_patch_errors, patch_origins
 
     def _replace_block_subdir_files(
-        self, subdir_name: str, file_stem: str, raw_blocks: Sequence[Dict[str, Any]]
+        self,
+        subdir_name: str,
+        file_stem: str,
+        raw_blocks: Sequence[Dict[str, Any]],
+        ext: str = "json",
     ) -> None:
-        """Replace numbered JSON block files inside a quarantine block subdirectory."""
+        """Replace numbered block files inside a quarantine block subdirectory."""
         sub_dir = (self.paths.quarantine_dir / subdir_name).resolve()
         sub_dir.relative_to(self.paths.quarantine_dir.resolve())
         if sub_dir.is_dir():
-            for existing in sub_dir.glob("*.json"):
-                if existing.is_file() or existing.is_symlink():
+            for existing in sub_dir.iterdir():
+                if (existing.is_file() or existing.is_symlink()) and existing.suffix in (".json", ".jsonl"):
                     existing.unlink(missing_ok=True)
         if not raw_blocks:
             if sub_dir.is_dir():
@@ -404,7 +409,7 @@ class QuarantineManager:
         sub_dir.mkdir(parents=True, exist_ok=True)
         for item in raw_blocks:
             idx = int(item["index"])
-            (sub_dir / f"{file_stem}_{idx:02d}.json").write_text(
+            (sub_dir / f"{file_stem}_{idx:02d}.{ext}").write_text(
                 str(item["content"]), encoding="utf-8"
             )
 
@@ -466,6 +471,7 @@ class QuarantineManager:
             self.MANIFEST_FILENAME,
             self.PATCH_BLOCKS_DIRNAME,
             self.JSON_BLOCKS_DIRNAME,
+            "mem_blocks",
             self.ATTACH_BLOCKS_DIRNAME,
             self.SPRINT_BLOCKS_DIRNAME,
             self.SPRINT_UPDATE_BLOCKS_DIRNAME,
@@ -541,6 +547,187 @@ class QuarantineManager:
         elif q_res.parent == root_res:
             self._base_paths.write_latest_quarantine_scope(q_res.name)
 
+    def _collect_save_errors(
+        self,
+        q_dir: Path,
+        eff_parse: Dict[str, Any],
+        patch_eval_errors: Sequence[Dict[str, Any]],
+        by_rel: Dict[str, Dict[str, Any]],
+        has_json_blocks: bool,
+        extra_error: Optional[str],
+    ) -> List[Dict[str, Any]]:
+        """Collect and jump-annotate parse, patch, file, and apply errors."""
+        all_errors: List[Dict[str, Any]] = []
+        for err in eff_parse.get("errors") or []:
+            if (
+                str(err.get("channel") or "") == "PATCH"
+                and str(err.get("rel_path") or "").startswith(f"{self.PATCH_BLOCKS_DIRNAME}/")
+            ):
+                continue
+            enriched = dict(err)
+            enriched["jump_path"] = self._resolve_jump_path_for_error(enriched)
+            all_errors.append(enriched)
+        for p_err_item in patch_eval_errors:
+            enriched_p = dict(p_err_item)
+            enriched_p["jump_path"] = self._resolve_jump_path_for_error(enriched_p)
+            all_errors.append(enriched_p)
+        for rel_p, f_item in by_rel.items():
+            f_err = f_item.get("error")
+            if f_err and not any(e.get("rel_path") == rel_p for e in all_errors):
+                err_entry = {
+                    "channel": "FILE", "rel_path": rel_p,
+                    "line": CaptureParser.extract_error_line(str(f_err)),
+                    "message": str(f_err),
+                }
+                err_entry["jump_path"] = self._resolve_jump_path_for_error(err_entry)
+                all_errors.append(err_entry)
+        if extra_error:
+            covered = any(
+                extra_error in str(ex.get("message") or "")
+                or str(ex.get("message") or "") in extra_error
+                for ex in all_errors
+            )
+            if not covered:
+                jump = (
+                    f"{self.paths.format_rel(q_dir)}/{self.JSON_BLOCKS_DIRNAME}/json_01.json"
+                    if has_json_blocks
+                    else f"{self.paths.format_rel(q_dir)}/raw_capture.txt"
+                )
+                all_errors.append({
+                    "channel": "APPLY", "rel_path": None,
+                    "line": CaptureParser.extract_error_line(extra_error),
+                    "jump_path": jump, "message": extra_error,
+                })
+        return all_errors
+
+    def _overlay_patch_blocks(
+        self,
+        raw_patch_blocks: Sequence[Dict[str, Any]],
+        incoming_file_rels: Set[str],
+        q_files_dir: Path,
+        q_files_resolved: Path,
+        patch_origins_set: Set[str],
+        patch_records_map: Dict[str, Dict[str, Any]],
+    ) -> None:
+        """Apply incoming [PATCH:...] repair blocks onto quarantined files."""
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        ordered_rels: List[str] = []
+        for p_item in raw_patch_blocks:
+            norm_rel = str(p_item.get("rel_path") or "").strip()
+            if not norm_rel:
+                continue
+            if norm_rel in incoming_file_rels:
+                patch_records_map[norm_rel] = {
+                    "rel_path": norm_rel, "content": str(p_item.get("content") or ""),
+                    "error": f"Cannot emit both [FILE:{norm_rel}] and [PATCH:{norm_rel}] for the same file in one capture block.",
+                    "line": 1,
+                }
+                continue
+            if p_item.get("error") is not None:
+                if norm_rel in patch_origins_set:
+                    stale_f = (q_files_dir / norm_rel).resolve()
+                    stale_f.relative_to(q_files_resolved)
+                    stale_f.unlink(missing_ok=True)
+                patch_records_map[norm_rel] = {
+                    "rel_path": norm_rel, "content": str(p_item.get("content") or ""),
+                    "error": str(p_item["error"]), "line": int(p_item.get("line") or 1),
+                }
+                continue
+            if norm_rel not in grouped:
+                grouped[norm_rel] = []
+                ordered_rels.append(norm_rel)
+            grouped[norm_rel].append(p_item)
+
+        for norm_rel in ordered_rels:
+            group = grouped[norm_rel]
+            target_p = group[0].get("target_path")
+            if not isinstance(target_p, Path):
+                target_p, t_err = self.paths.resolve_safe_file_target(norm_rel)
+                if t_err is not None or target_p is None:
+                    continue
+            q_cand = (q_files_dir / norm_rel).resolve()
+            q_cand.relative_to(q_files_resolved)
+            use_q = q_cand.is_file() and norm_rel not in patch_origins_set
+            entries = [(norm_rel, target_p, str(g.get("content") or "")) for g in group]
+            base_ov = {norm_rel: q_cand.read_text(encoding="utf-8", errors="replace")} if use_q else None
+            resolved_list, res_errs = self.applier.resolve_patches(entries, base_overrides=base_ov)
+            if res_errs and use_q and target_p.is_file():
+                resolved_list, res_errs = self.applier.resolve_patches(entries, base_overrides=None)
+                if not res_errs or (res_errs and res_errs[0].get("candidate_content")):
+                    use_q = False
+            if not res_errs and resolved_list:
+                q_cand.parent.mkdir(parents=True, exist_ok=True)
+                q_cand.write_text(resolved_list[0][2], encoding="utf-8")
+                if not use_q:
+                    patch_origins_set.add(norm_rel)
+                patch_records_map.pop(norm_rel, None)
+            else:
+                first_err = res_errs[0] if res_errs else {}
+                cand_body = first_err.get("candidate_content")
+                err_msg = str(first_err.get("message") or f"Failed to resolve [PATCH:{norm_rel}].")
+                err_line = int(first_err.get("line") or CaptureParser.extract_error_line(err_msg))
+                if cand_body:
+                    q_cand.parent.mkdir(parents=True, exist_ok=True)
+                    body_out = str(cand_body)
+                    q_cand.write_text(body_out if body_out.endswith("\n") else f"{body_out}\n", encoding="utf-8")
+                    if not use_q:
+                        patch_origins_set.add(norm_rel)
+                    patch_records_map.pop(norm_rel, None)
+                else:
+                    if norm_rel in patch_origins_set and q_cand.is_file():
+                        q_cand.unlink(missing_ok=True)
+                    comb = "\n".join(str(g.get("content") or "").rstrip("\n") for g in group).strip("\n")
+                    patch_records_map[norm_rel] = {
+                        "rel_path": norm_rel, "content": f"{comb}\n" if comb else "",
+                        "error": err_msg, "line": err_line,
+                    }
+        self._prune_empty_dirs_under(q_files_dir)
+
+    def _merge_overlay_channels(self, incoming_blocks: Dict[str, Any]) -> None:
+        """Merge incoming TODO, REM, ADD, APPEND, and FILE_PART channels."""
+        incoming_parts = [
+            {"rel_path": self.paths.format_rel(tp), "part_idx": p_idx, "part_total": p_tot, "content": chunk}
+            for _raw_r, tp, p_idx, p_tot, chunk in (incoming_blocks.get("FILE_PART") or [])
+        ]
+        incoming_appends = [
+            {"rel_path": self.paths.format_rel(tp), "content": body}
+            for _raw_r, tp, body in (incoming_blocks.get("APPEND") or [])
+        ]
+        if not any((
+            incoming_blocks.get("TODO"), incoming_blocks.get("REM"),
+            incoming_blocks.get("ADD"), incoming_appends, incoming_parts,
+        )):
+            return
+        existing: Dict[str, Any] = {
+            "TODO": [], "REM": [], "ADD": [], "APPEND": [], "FILE_PART": [],
+        }
+        chan_path = self.paths.quarantine_channels_path
+        if chan_path.is_file():
+            try:
+                loaded_c = json.loads(chan_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_c, dict):
+                    for key in existing:
+                        if isinstance(loaded_c.get(key), list):
+                            existing[key] = list(loaded_c[key])
+            except Exception:
+                pass
+        for tag_k in ("TODO", "REM", "ADD"):
+            for item_txt in incoming_blocks.get(tag_k) or []:
+                if item_txt not in existing[tag_k]:
+                    existing[tag_k].append(item_txt)
+        if incoming_appends:
+            by_rel = {str(a.get("rel_path") or ""): a for a in existing["APPEND"] if isinstance(a, dict)}
+            for a_item in incoming_appends:
+                by_rel[a_item["rel_path"]] = a_item
+            existing["APPEND"] = list(by_rel.values())
+        if incoming_parts:
+            existing["FILE_PART"] = incoming_parts
+        if any(existing.values()):
+            chan_path.write_text(
+                json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
     def _write_manifest_file(
         self,
         q_dir: Path,
@@ -556,38 +743,38 @@ class QuarantineManager:
         prior_manifest: Optional[Dict[str, Any]] = None,
         rotated_prev_rel: Optional[str] = None,
         min_mtime: Optional[float] = None,
+        batch_meta: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Write manifest.json atomically and update LATEST quarantine shard pointer."""
         from mxy.tasks.QuarantineShardInspector import QuarantineShardInspector
 
         QuarantineShardInspector.write_manifest_file(
-            mgr=self,
-            q_dir=q_dir,
-            source_label=source_label,
-            staged_summary=staged_summary,
+            mgr=self, q_dir=q_dir, source_label=source_label, staged_summary=staged_summary,
             block_counts={
-                "patch": patch_block_count,
-                "json": json_block_count,
-                "attach": attach_block_count,
-                "sprint": sprint_block_count,
+                "patch": patch_block_count, "json": json_block_count,
+                "attach": attach_block_count, "sprint": sprint_block_count,
                 "sprint_update": sprint_update_block_count,
             },
-            errors=errors,
-            patch_origins=patch_origins,
-            prior_manifest=prior_manifest,
-            rotated_prev_rel=rotated_prev_rel,
-            min_mtime=min_mtime,
+            errors=errors, patch_origins=patch_origins, prior_manifest=prior_manifest,
+            rotated_prev_rel=rotated_prev_rel, min_mtime=min_mtime, batch_meta=batch_meta,
         )
 
     def save_quarantine(
-        self,
-        raw_text: str,
-        parse_result: Dict[str, Any],
-        source_label: str = "capture",
-        extra_error: Optional[str] = None,
+        self, raw_text: str, parse_result: Dict[str, Any], source_label: str = "capture",
+        extra_error: Optional[str] = None, *, chat_id: Optional[str] = None,
+        chat_scope: Optional[str] = None, session_id: Optional[str] = None,
+        tab_id: Optional[Any] = None, turn_index: Optional[Any] = None,
+        quarantine_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """Materialize a failed capture block into tasks/data/.quarantine/."""
         self.paths.ensure_dirs()
+        target_paths = self._base_paths.with_scope(self.scope_id) if self.scope_id else self._base_paths
+        eff_qid = str(quarantine_id or "").strip() or QuarantineBatchLedger.mintBatchId(
+            scope_id=self.scope_id, tab_id=tab_id, turn_index=turn_index, raw_text=raw_text
+        )
+        QuarantineBatchLedger.supersedeActiveManifest(
+            self._base_paths, target_paths.quarantine_dir, eff_qid
+        )
         rotated_prev = self._rotate_active_to_prev()
 
         q_dir = self.paths.quarantine_dir
@@ -596,10 +783,7 @@ class QuarantineManager:
         q_files_dir.mkdir(parents=True, exist_ok=True)
 
         raw_cap_p = self.paths.quarantine_raw_capture_path
-        raw_cap_p.write_text(
-            raw_text if raw_text.endswith("\n") else f"{raw_text}\n",
-            encoding="utf-8",
-        )
+        raw_cap_p.write_text(raw_text if raw_text.endswith("\n") else f"{raw_text}\n", encoding="utf-8")
         raw_cap_mtime = raw_cap_p.stat().st_mtime
 
         parser = CaptureParser(self.paths, self.validator)
@@ -609,149 +793,68 @@ class QuarantineManager:
             else parser.parse_with_quarantine(raw_text)
         )
         by_rel = self._collect_quarantine_files(raw_text, eff_parse, parser)
-        raw_patch_blocks = eff_parse.get("raw_patch_blocks") or []
         patch_files, patch_records, patch_eval_errors, patch_origins = (
             self._evaluate_patch_quarantine_items(
-                raw_patch_blocks, set(by_rel.keys())
+                eff_parse.get("raw_patch_blocks") or [], set(by_rel.keys())
             )
         )
-        for p_rel, p_item in patch_files.items():
-            by_rel[p_rel] = p_item
+        by_rel.update(patch_files)
 
         staged_summary: List[Tuple[str, bool]] = []
+        q_files_res = q_files_dir.resolve()
         for rel_p in sorted(by_rel.keys()):
             f_item = by_rel[rel_p]
             dest_p = (q_files_dir / rel_p).resolve()
-            dest_p.relative_to(q_files_dir.resolve())
+            dest_p.relative_to(q_files_res)
             dest_p.parent.mkdir(parents=True, exist_ok=True)
             content = str(f_item.get("content") or "")
-            if content and not content.endswith("\n"):
-                content += "\n"
-            dest_p.write_text(content, encoding="utf-8")
+            dest_p.write_text(f"{content}\n" if content and not content.endswith("\n") else content, encoding="utf-8")
             staged_summary.append((rel_p, bool(f_item.get("error"))))
 
-        if patch_records:
-            self._replace_block_subdir_files(
-                self.PATCH_BLOCKS_DIRNAME, "patch", patch_records
-            )
-
-        raw_json_blocks = eff_parse.get("raw_json_blocks") or []
-        if raw_json_blocks:
-            self._replace_block_subdir_files(self.JSON_BLOCKS_DIRNAME, "json", raw_json_blocks)
-
-        raw_attach_blocks = eff_parse.get("raw_attach_blocks") or []
-        if raw_attach_blocks:
-            self._replace_block_subdir_files(
-                self.ATTACH_BLOCKS_DIRNAME, "attach", raw_attach_blocks
-            )
-
-        raw_sprint_blocks = eff_parse.get("raw_sprint_blocks") or []
-        if raw_sprint_blocks:
-            self._replace_block_subdir_files(
-                self.SPRINT_BLOCKS_DIRNAME, "sprint", raw_sprint_blocks
-            )
-
-        raw_sprint_update_blocks = eff_parse.get("raw_sprint_update_blocks") or []
-        if raw_sprint_update_blocks:
-            self._replace_block_subdir_files(
-                self.SPRINT_UPDATE_BLOCKS_DIRNAME,
-                "sprint_update",
-                raw_sprint_update_blocks,
-            )
-
-        blocks = eff_parse.get("blocks") or {}
-        part_serialized = [
-            {
-                "rel_path": self.paths.format_rel(tp),
-                "part_idx": p_idx,
-                "part_total": p_tot,
-                "content": chunk,
-            }
-            for _raw_r, tp, p_idx, p_tot, chunk in (blocks.get("FILE_PART") or [])
-        ]
-        channels_payload = {
-            "TODO": list(blocks.get("TODO") or []),
-            "REM": list(blocks.get("REM") or []),
-            "ADD": list(blocks.get("ADD") or []),
-            "FILE_PART": part_serialized,
-        }
-        if any(channels_payload.values()):
-            self.paths.quarantine_channels_path.write_text(
-                json.dumps(channels_payload, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-
-        all_errors: List[Dict[str, Any]] = []
-        for err in eff_parse.get("errors") or []:
-            if (
-                str(err.get("channel") or "") == "PATCH"
-                and str(err.get("rel_path") or "").startswith(f"{self.PATCH_BLOCKS_DIRNAME}/")
-            ):
-                continue
-            enriched = dict(err)
-            enriched["jump_path"] = self._resolve_jump_path_for_error(enriched)
-            all_errors.append(enriched)
-
-        for p_err_item in patch_eval_errors:
-            enriched_p = dict(p_err_item)
-            enriched_p["jump_path"] = self._resolve_jump_path_for_error(enriched_p)
-            all_errors.append(enriched_p)
-
-        for rel_p, f_item in by_rel.items():
-            f_err = f_item.get("error")
-            if f_err and not any(e.get("rel_path") == rel_p for e in all_errors):
-                err_entry = {
-                    "channel": "FILE",
-                    "rel_path": rel_p,
-                    "line": CaptureParser.extract_error_line(str(f_err)),
-                    "message": str(f_err),
-                }
-                err_entry["jump_path"] = self._resolve_jump_path_for_error(err_entry)
-                all_errors.append(err_entry)
-
-        if extra_error:
-            already_covered = any(
-                extra_error in str(existing.get("message") or "")
-                or str(existing.get("message") or "") in extra_error
-                for existing in all_errors
-            )
-            if not already_covered:
-                default_jump = (
-                    f"{self.paths.format_rel(q_dir)}/{self.JSON_BLOCKS_DIRNAME}/json_01.json"
-                    if raw_json_blocks
-                    else f"{self.paths.format_rel(q_dir)}/raw_capture.txt"
-                )
-                all_errors.append(
-                    {
-                        "channel": "APPLY",
-                        "rel_path": None,
-                        "line": CaptureParser.extract_error_line(extra_error),
-                        "jump_path": default_jump,
-                        "message": extra_error,
-                    }
-                )
-
-        errors_txt = self._render_errors_report(source_label, all_errors, staged_summary)
-        self.paths.quarantine_errors_path.write_text(errors_txt, encoding="utf-8")
-
-        self._write_manifest_file(
-            q_dir=q_dir,
-            source_label=source_label,
-            staged_summary=staged_summary,
-            json_block_count=len(raw_json_blocks),
-            attach_block_count=len(raw_attach_blocks),
-            sprint_block_count=len(raw_sprint_blocks),
-            sprint_update_block_count=len(raw_sprint_update_blocks),
-            errors=all_errors,
-            patch_block_count=len(patch_records),
-            patch_origins=patch_origins,
-            rotated_prev_rel=(
-                self.paths.format_rel(rotated_prev) if rotated_prev else None
-            ),
-            min_mtime=raw_cap_mtime,
+        subdir_specs = (
+            (self.PATCH_BLOCKS_DIRNAME, "patch", patch_records, "json"),
+            (self.JSON_BLOCKS_DIRNAME, "json", eff_parse.get("raw_json_blocks") or [], "json"),
+            ("mem_blocks", "mem", eff_parse.get("raw_mem_blocks") or [], "jsonl"),
+            (self.ATTACH_BLOCKS_DIRNAME, "attach", eff_parse.get("raw_attach_blocks") or [], "json"),
+            (self.SPRINT_BLOCKS_DIRNAME, "sprint", eff_parse.get("raw_sprint_blocks") or [], "json"),
+            (self.SPRINT_UPDATE_BLOCKS_DIRNAME, "sprint_update", eff_parse.get("raw_sprint_update_blocks") or [], "json"),
         )
+        for subdir_name, stem, items, ext in subdir_specs:
+            if items:
+                self._replace_block_subdir_files(subdir_name, stem, items, ext=ext)
 
+        self._merge_overlay_channels(eff_parse.get("blocks") or {})
+        raw_json_blocks = eff_parse.get("raw_json_blocks") or []
+        all_errors = self._collect_save_errors(
+            q_dir, eff_parse, patch_eval_errors, by_rel, bool(raw_json_blocks), extra_error
+        )
+        self.paths.quarantine_errors_path.write_text(
+            self._render_errors_report(source_label, all_errors, staged_summary), encoding="utf-8"
+        )
+        batch_meta = QuarantineBatchLedger.buildManifestMeta(
+            raw_text=raw_text, staged_summary=staged_summary, scope_id=self.scope_id,
+            chat_id=chat_id, chat_scope=chat_scope, session_id=session_id,
+            tab_id=tab_id, turn_index=turn_index, quarantine_id=eff_qid,
+            status=QuarantineBatchLedger.STATUS_PENDING,
+        )
+        self._write_manifest_file(
+            q_dir=q_dir, source_label=source_label, staged_summary=staged_summary,
+            json_block_count=len(raw_json_blocks),
+            attach_block_count=len(eff_parse.get("raw_attach_blocks") or []),
+            sprint_block_count=len(eff_parse.get("raw_sprint_blocks") or []),
+            sprint_update_block_count=len(eff_parse.get("raw_sprint_update_blocks") or []),
+            errors=all_errors, patch_block_count=len(patch_records),
+            patch_origins=patch_origins,
+            rotated_prev_rel=self.paths.format_rel(rotated_prev) if rotated_prev else None,
+            min_mtime=raw_cap_mtime, batch_meta=batch_meta,
+        )
         return {
+            "quarantine_id": batch_meta["quarantine_id"],
+            "status": batch_meta["status"],
+            "turn_index": batch_meta["turn_index"],
+            "capture_hash": batch_meta["capture_hash"],
+            "staged_files": batch_meta["staged_files"],
+            "broken_files": batch_meta["broken_files"],
             "quarantine_dir": self.paths.format_rel(q_dir),
             "files_dir": self.paths.format_rel(q_files_dir),
             "errors_path": self.paths.format_rel(self.paths.quarantine_errors_path),
@@ -777,49 +880,35 @@ class QuarantineManager:
             if isinstance(parse_result, dict) and "raw_patch_blocks" in parse_result
             else parser.parse_with_quarantine(raw_text)
         )
-
         if not q_dir.is_dir():
             if not eff_parse.get("ok"):
-                q_info = self.save_quarantine(
-                    raw_text, eff_parse, source_label=source_label
-                )
+                q_info = self.save_quarantine(raw_text, eff_parse, source_label=source_label)
                 return {
-                    "exists": True,
-                    "ok": False,
-                    "errors": q_info["errors"],
+                    "exists": True, "ok": False, "errors": q_info["errors"],
                     "error_summary": CaptureParser.format_errors_summary(q_info["errors"]),
-                    "errors_path": q_info["errors_path"],
-                    "blocks": {},
-                    "file_count": q_info["file_count"],
-                    "source_label": source_label,
+                    "errors_path": q_info["errors_path"], "blocks": {},
+                    "file_count": q_info["file_count"], "source_label": source_label,
+                    "quarantine_id": q_info.get("quarantine_id"), "staged_files": q_info.get("staged_files") or [],
                 }
             return {
-                "exists": False,
-                "ok": True,
-                "errors": [],
-                "error_summary": None,
+                "exists": False, "ok": True, "errors": [], "error_summary": None,
                 "errors_path": self.paths.format_rel(self.paths.quarantine_errors_path),
-                "blocks": eff_parse["blocks"],
-                "file_count": len(eff_parse["blocks"].get("FILE") or []),
+                "blocks": eff_parse["blocks"], "file_count": len(eff_parse["blocks"].get("FILE") or []),
                 "source_label": source_label,
             }
 
-        # Reject structural/unmapped errors without clobbering existing quarantined files
         unmapped_errors: List[Dict[str, Any]] = []
         for err in eff_parse.get("errors") or []:
             if not err.get("rel_path"):
                 enriched = dict(err)
                 enriched["jump_path"] = self._resolve_jump_path_for_error(enriched)
                 unmapped_errors.append(enriched)
-
         if unmapped_errors:
             current_report = self.inspect_and_validate_quarantine()
-            combined_errors = unmapped_errors + list(current_report.get("errors") or [])
+            combined = unmapped_errors + list(current_report.get("errors") or [])
             return {
-                **current_report,
-                "ok": False,
-                "errors": combined_errors,
-                "error_summary": CaptureParser.format_errors_summary(combined_errors),
+                **current_report, "ok": False, "errors": combined,
+                "error_summary": CaptureParser.format_errors_summary(combined),
             }
 
         manifest_p = q_dir / self.MANIFEST_FILENAME
@@ -839,12 +928,10 @@ class QuarantineManager:
             else set()
         )
         patch_records_map = self._load_patch_block_records_map()
-
         q_files_dir = self.paths.quarantine_files_dir
         q_files_dir.mkdir(parents=True, exist_ok=True)
         q_files_resolved = q_files_dir.resolve()
 
-        # 1. Overlay incoming [FILE:...] candidates (superseding any prior patch state for rel_p)
         incoming_file_rels: Set[str] = set()
         for f_item in eff_parse.get("quarantine_files") or []:
             rel_p = str(f_item["rel_path"])
@@ -853,132 +940,21 @@ class QuarantineManager:
             dest_p.relative_to(q_files_resolved)
             dest_p.parent.mkdir(parents=True, exist_ok=True)
             content = str(f_item.get("content") or "")
-            if content and not content.endswith("\n"):
-                content += "\n"
-            dest_p.write_text(content, encoding="utf-8")
+            dest_p.write_text(f"{content}\n" if content and not content.endswith("\n") else content, encoding="utf-8")
             patch_origins_set.discard(rel_p)
             patch_records_map.pop(rel_p, None)
 
-        # 2. Overlay incoming [PATCH:...] repair blocks
         raw_patch_blocks = eff_parse.get("raw_patch_blocks") or []
         if raw_patch_blocks:
-            grouped_patches: Dict[str, List[Dict[str, Any]]] = {}
-            ordered_p_rels: List[str] = []
-            for p_item in raw_patch_blocks:
-                norm_rel = str(p_item.get("rel_path") or "").strip()
-                if not norm_rel:
-                    continue
-                if norm_rel in incoming_file_rels:
-                    err_msg = (
-                        f"Cannot emit both [FILE:{norm_rel}] and [PATCH:{norm_rel}] "
-                        "for the same file in one capture block."
-                    )
-                    patch_records_map[norm_rel] = {
-                        "rel_path": norm_rel,
-                        "content": str(p_item.get("content") or ""),
-                        "error": err_msg,
-                        "line": 1,
-                    }
-                    continue
-                if p_item.get("error") is not None:
-                    if norm_rel in patch_origins_set:
-                        stale_f = (q_files_dir / norm_rel).resolve()
-                        stale_f.relative_to(q_files_resolved)
-                        stale_f.unlink(missing_ok=True)
-                    patch_records_map[norm_rel] = {
-                        "rel_path": norm_rel,
-                        "content": str(p_item.get("content") or ""),
-                        "error": str(p_item["error"]),
-                        "line": int(p_item.get("line") or 1),
-                    }
-                    continue
-                if norm_rel not in grouped_patches:
-                    grouped_patches[norm_rel] = []
-                    ordered_p_rels.append(norm_rel)
-                grouped_patches[norm_rel].append(p_item)
-
-            for norm_rel in ordered_p_rels:
-                group = grouped_patches[norm_rel]
-                target_p = group[0].get("target_path")
-                if not isinstance(target_p, Path):
-                    target_p, t_err = self.paths.resolve_safe_file_target(norm_rel)
-                    if t_err is not None or target_p is None:
-                        continue
-
-                q_cand_file = (q_files_dir / norm_rel).resolve()
-                q_cand_file.relative_to(q_files_resolved)
-                use_quarantine_base = (
-                    q_cand_file.is_file() and norm_rel not in patch_origins_set
-                )
-                entries = [
-                    (norm_rel, target_p, str(g.get("content") or "")) for g in group
-                ]
-
-                base_ov: Optional[Dict[str, str]] = None
-                if use_quarantine_base:
-                    q_base_txt = q_cand_file.read_text(encoding="utf-8", errors="replace")
-                    base_ov = {norm_rel: q_base_txt}
-
-                resolved_list, res_errs = self.applier.resolve_patches(
-                    entries, base_overrides=base_ov
-                )
-                if res_errs and use_quarantine_base and target_p.is_file():
-                    resolved_list, res_errs = self.applier.resolve_patches(
-                        entries, base_overrides=None
-                    )
-                    if not res_errs or (res_errs and res_errs[0].get("candidate_content")):
-                        use_quarantine_base = False
-
-                if not res_errs and resolved_list:
-                    _r, _tp, valid_body = resolved_list[0]
-                    q_cand_file.parent.mkdir(parents=True, exist_ok=True)
-                    q_cand_file.write_text(valid_body, encoding="utf-8")
-                    if not use_quarantine_base:
-                        patch_origins_set.add(norm_rel)
-                    patch_records_map.pop(norm_rel, None)
-                else:
-                    first_err = res_errs[0] if res_errs else {}
-                    cand_body = first_err.get("candidate_content")
-                    err_msg = str(
-                        first_err.get("message") or f"Failed to resolve [PATCH:{norm_rel}]."
-                    )
-                    err_line = int(
-                        first_err.get("line") or CaptureParser.extract_error_line(err_msg)
-                    )
-                    if cand_body:
-                        q_cand_file.parent.mkdir(parents=True, exist_ok=True)
-                        body_out = str(cand_body)
-                        if not body_out.endswith("\n"):
-                            body_out += "\n"
-                        q_cand_file.write_text(body_out, encoding="utf-8")
-                        if not use_quarantine_base:
-                            patch_origins_set.add(norm_rel)
-                        patch_records_map.pop(norm_rel, None)
-                    else:
-                        if norm_rel in patch_origins_set and q_cand_file.is_file():
-                            q_cand_file.unlink(missing_ok=True)
-                        combined_p = "\n".join(
-                            str(g.get("content") or "").rstrip("\n") for g in group
-                        ).strip("\n")
-                        if combined_p:
-                            combined_p += "\n"
-                        patch_records_map[norm_rel] = {
-                            "rel_path": norm_rel,
-                            "content": combined_p,
-                            "error": err_msg,
-                            "line": err_line,
-                        }
-
-            self._prune_empty_dirs_under(q_files_dir)
+            self._overlay_patch_blocks(
+                raw_patch_blocks, incoming_file_rels, q_files_dir,
+                q_files_resolved, patch_origins_set, patch_records_map,
+            )
 
         self._write_patch_block_records_map(patch_records_map)
-
         prior_manifest["patch_origins"] = sorted(patch_origins_set)
         tmp_m = q_dir / f".{self.MANIFEST_FILENAME}.tmp"
-        tmp_m.write_text(
-            json.dumps(prior_manifest, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        tmp_m.write_text(json.dumps(prior_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         tmp_m.replace(manifest_p)
         raw_cap_p = self.paths.quarantine_raw_capture_path
         if raw_cap_p.is_file():
@@ -988,70 +964,17 @@ class QuarantineManager:
             except OSError:
                 pass
 
-        if eff_parse.get("raw_json_blocks"):
-            self._replace_block_subdir_files(
-                self.JSON_BLOCKS_DIRNAME, "json", eff_parse["raw_json_blocks"]
-            )
-        if eff_parse.get("raw_attach_blocks"):
-            self._replace_block_subdir_files(
-                self.ATTACH_BLOCKS_DIRNAME, "attach", eff_parse["raw_attach_blocks"]
-            )
-        if eff_parse.get("raw_sprint_blocks"):
-            self._replace_block_subdir_files(
-                self.SPRINT_BLOCKS_DIRNAME, "sprint", eff_parse["raw_sprint_blocks"]
-            )
-        if eff_parse.get("raw_sprint_update_blocks"):
-            self._replace_block_subdir_files(
-                self.SPRINT_UPDATE_BLOCKS_DIRNAME,
-                "sprint_update",
-                eff_parse["raw_sprint_update_blocks"],
-            )
+        for sub_name, stem, key, ext in (
+            (self.JSON_BLOCKS_DIRNAME, "json", "raw_json_blocks", "json"),
+            ("mem_blocks", "mem", "raw_mem_blocks", "jsonl"),
+            (self.ATTACH_BLOCKS_DIRNAME, "attach", "raw_attach_blocks", "json"),
+            (self.SPRINT_BLOCKS_DIRNAME, "sprint", "raw_sprint_blocks", "json"),
+            (self.SPRINT_UPDATE_BLOCKS_DIRNAME, "sprint_update", "raw_sprint_update_blocks", "json"),
+        ):
+            if eff_parse.get(key):
+                self._replace_block_subdir_files(sub_name, stem, eff_parse[key], ext=ext)
 
-        incoming_blocks = eff_parse.get("blocks") or {}
-        incoming_parts = [
-            {
-                "rel_path": self.paths.format_rel(tp),
-                "part_idx": p_idx,
-                "part_total": p_tot,
-                "content": chunk,
-            }
-            for _raw_r, tp, p_idx, p_tot, chunk in (incoming_blocks.get("FILE_PART") or [])
-        ]
-        has_incoming_channels = bool(
-            incoming_blocks.get("TODO")
-            or incoming_blocks.get("REM")
-            or incoming_blocks.get("ADD")
-            or incoming_parts
-        )
-        if has_incoming_channels:
-            existing_chan: Dict[str, Any] = {
-                "TODO": [],
-                "REM": [],
-                "ADD": [],
-                "FILE_PART": [],
-            }
-            chan_path = self.paths.quarantine_channels_path
-            if chan_path.is_file():
-                try:
-                    loaded_c = json.loads(chan_path.read_text(encoding="utf-8"))
-                    if isinstance(loaded_c, dict):
-                        for k in ("TODO", "REM", "ADD", "FILE_PART"):
-                            if isinstance(loaded_c.get(k), list):
-                                existing_chan[k] = list(loaded_c[k])
-                except Exception:
-                    pass
-            for tag_k in ("TODO", "REM", "ADD"):
-                for item_txt in incoming_blocks.get(tag_k) or []:
-                    if item_txt not in existing_chan[tag_k]:
-                        existing_chan[tag_k].append(item_txt)
-            if incoming_parts:
-                existing_chan["FILE_PART"] = incoming_parts
-            if any(existing_chan.values()):
-                chan_path.write_text(
-                    json.dumps(existing_chan, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8",
-                )
-
+        self._merge_overlay_channels(eff_parse.get("blocks") or {})
         return self.inspect_and_validate_quarantine()
 
     def inspect_and_validate_quarantine(self) -> Dict[str, Any]:
@@ -1146,11 +1069,17 @@ class QuarantineManager:
             }
         self.applier.save_state(state)
 
+        promoted_meta = QuarantineBatchLedger.markManifestPromoted(
+            self._base_paths, active_paths.quarantine_dir, promoted_files=written_rels
+        ) or {}
         archived_to = self._rotate_quarantine_target(active_paths)
         self._base_paths.refresh_latest_quarantine_pointer()
         return True, {
             "ok": True,
             "scope_id": active_paths.scope_id,
+            "quarantine_id": promoted_meta.get("quarantine_id") or inspection.get("quarantine_id"),
+            "status": QuarantineBatchLedger.STATUS_PROMOTED,
+            "promoted_files": list(written_rels),
             "counts": counts,
             "written_files": written_rels,
             "attach_directives": blocks.get("ATTACH") or [],

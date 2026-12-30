@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .IngestReceiptAuditor import IngestReceiptAuditor
 from .IngestRepairMerger import IngestRepairMerger
 from mxy.tasks.AddendumNumberer import AddendumNumberer
 from mxy.tasks.AtomicFileStager import AtomicFileStager
@@ -155,16 +156,101 @@ class BridgeIngestAndQuarantineRoutes:
     ) -> Dict[str, Any]:
         """Build structured quarantine validation failure dictionary with staged files."""
         q_errs = inspection.get("errors") or []
-        staged = IngestRepairMerger.listStagedQuarantineFiles(q_paths.with_scope(None), quarantine_mgr, q_errs) if quarantine_mgr else []
+        staged = inspection.get("staged_files")
+        if staged is None:
+            staged = IngestRepairMerger.listStagedQuarantineFiles(q_paths.with_scope(None), quarantine_mgr, q_errs) if quarantine_mgr else []
+        qid = inspection.get("quarantine_id")
         q_meta: Dict[str, Any] = {
-            "quarantine_dir": q_paths.format_rel(q_paths.quarantine_dir), "files_dir": q_paths.format_rel(q_paths.quarantine_files_dir),
+            "quarantine_id": qid, "quarantine_dir": q_paths.format_rel(q_paths.quarantine_dir),
+            "files_dir": q_paths.format_rel(q_paths.quarantine_files_dir),
             "errors_path": inspection.get("errors_path") or q_paths.format_rel(q_paths.quarantine_errors_path),
             "file_count": inspection.get("file_count", 0), "patch_block_count": inspection.get("patch_block_count", 0),
-            "error_count": len(q_errs), "errors": q_errs, "staged_quarantine_files": staged,
+            "error_count": len(q_errs), "errors": q_errs, "staged_files": list(staged), "staged_quarantine_files": list(staged),
         }
         if include_broken_count:
             q_meta["broken_file_count"] = len({e.get("rel_path") for e in q_errs if e.get("rel_path")})
-        return {"ok": False, "quarantined": bool(inspection.get("exists", not include_broken_count)), "quarantine": q_meta, "staged_quarantine_files": staged, "errors": q_errs, "error": inspection.get("error_summary") or "Quarantine still contains validation errors."}
+        return {
+            "ok": False, "quarantined": bool(inspection.get("exists", not include_broken_count)),
+            "quarantine_id": qid, "quarantine": q_meta, "staged_files": list(staged),
+            "staged_quarantine_files": list(staged), "errors": q_errs,
+            "error": inspection.get("error_summary") or "Quarantine still contains validation errors.",
+        }
+
+    @classmethod
+    def _save_quarantine_response(
+        cls, paths: WorkspacePaths, quarantine_mgr: QuarantineManager,
+        raw_text: str, parse_res: Dict[str, Any], opts: Dict[str, Any],
+        extra_error: Optional[str] = None, status_code: int = 400,
+        error_text: Optional[str] = None, extra_fields: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[int, Dict[str, Any]]:
+        """Save quarantine shard with provenance, enrich metadata, and emit audit log."""
+        q_info = quarantine_mgr.save_quarantine(
+            raw_text, parse_res, source_label=opts["source_label"], extra_error=extra_error,
+            chat_scope=opts.get("origin_chat_scope"), session_id=opts.get("eff_sess"),
+            tab_id=opts.get("origin_tab_id"), turn_index=opts.get("turn_number"),
+        )
+        staged = list(q_info["staged_files"]) if "staged_files" in q_info else IngestRepairMerger.listStagedQuarantineFiles(paths, quarantine_mgr, q_info["errors"])
+        q_info["staged_quarantine_files"] = staged
+        resp: Dict[str, Any] = {
+            "ok": False, "quarantined": True, "quarantine": q_info,
+            "staged_quarantine_files": staged, "errors": q_info["errors"],
+            "error": error_text or extra_error or parse_res.get("error_summary") or "Quarantine failed.",
+        }
+        if extra_fields:
+            resp.update(extra_fields)
+        IngestReceiptAuditor.enrichQuarantineResponse(
+            resp, q_info, request_id=opts.get("ingest_seq"),
+            chat_scope=opts.get("origin_chat_scope"), turn=opts.get("turn_number"),
+        )
+        return status_code, resp
+
+    @staticmethod
+    def _finalize_route_apply(
+        paths: WorkspacePaths, targets: Dict[str, Path], active_ver: int,
+        counts: Dict[str, int], written_rels: List[str], meta: Dict[str, Any],
+        scheduler: TodoDagScheduler, applier: LedgerApplier, indexer: InterfaceGenerator,
+        opts: Dict[str, Any], timings_ms: Dict[str, int], route_label: str,
+    ) -> Dict[str, Any]:
+        """Delegate post-write vendor sync, ledger updates, tests, and indexing."""
+        return BridgePostApplyFinalizer.finalize_post_apply(
+            paths=paths, targets=targets, active_ver=active_ver, counts=counts, written_rels=written_rels,
+            attach_directives=meta.get("attach_directives") or [], sprint_manifests=meta.get("sprint_manifests") or [],
+            sprint_seeds=meta.get("sprint_seeds") or [], sprint_updates=meta.get("sprint_updates") or [],
+            read_requests=meta.get("read_requests") or [], pending_parts=meta.get("pending_parts") or [],
+            sync_common_targets=opts["sync_common_targets"], scheduler=scheduler, applier=applier, indexer=indexer,
+            run_tests=opts["run_tests"], stage_drafts=opts["stage_drafts"], is_verbose=opts["is_verbose"],
+            route_label=route_label, origin_session_id=opts["eff_sess"], origin_tab_id=opts["origin_tab_id"],
+            origin_chat_scope=opts["origin_chat_scope"], phase_timings=timings_ms, bridge_cls=opts["bridge_cls"],
+            sprint_id=opts.get("sprint_id"), batch_id=opts.get("batch_id"), turn_number=opts.get("turn_number"),
+        )
+
+    @classmethod
+    def _run_serialized_route(
+        cls, route: str, paths: WorkspacePaths, write_scopes: Sequence[str], opts: Dict[str, Any],
+        runner_fn: Callable[[Dict[str, int], Callable[[int, Dict[str, Any]], Tuple[int, Dict[str, Any]]]], Tuple[int, Dict[str, Any]]],
+    ) -> Tuple[int, Dict[str, Any]]:
+        """Serialize a write route under per-project FIFO locks with timing and seq stamps."""
+        t_req_0, started_ep = time.monotonic(), round(time.time(), 3)
+        started_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        opts.update({"started_iso": started_iso, "started_ep": started_ep, "t_req_0": t_req_0})
+        timings_ms = {"queued_ms": 0, "validate_ms": 0, "write_ms": 0, "interface_inventory_ms": 0, "bundle_ms": 0, "test_ms": 0, "total_ms": 0}
+
+        def finish(status_code: int, body_dict: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+            timings_ms["total_ms"] = int(round((time.monotonic() - t_req_0) * 1000.0))
+            body_dict["timings_ms"] = dict(timings_ms)
+            return cls._stamp_finish_payload(paths, opts, status_code, body_dict)
+
+        bridge_cls = opts["bridge_cls"]
+        cls._set_op(bridge_cls, route=route, phase="queued", session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"], started_at_iso=started_iso, started_at_epoch=started_ep, mono_start=t_req_0, scopes=write_scopes)
+        try:
+            timings_ms["queued_ms"] = cls._enter_fifo(route, opts["eff_sess"], t_req_0, bridge_cls, scopes=write_scopes)
+            try:
+                opts["ingest_seq"] = FileAttributionLedger(paths.with_scope(None)).next_ingest_seq()
+                return runner_fn(timings_ms, finish)
+            finally:
+                cls._exit_fifo(bridge_cls)
+        finally:
+            cls._clear_op(bridge_cls)
 
     @classmethod
     def _handle_ingest_quarantine_overlay(
@@ -181,6 +267,7 @@ class BridgeIngestAndQuarantineRoutes:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             body = cls._format_quarantine_failure(q_paths, inspection, include_broken_count=True, quarantine_mgr=quarantine_mgr)
             body["quarantined"] = bool(inspection.get("exists", True))
+            IngestReceiptAuditor.enrichQuarantineResponse(body, body["quarantine"], request_id=opts.get("ingest_seq"), chat_scope=opts.get("origin_chat_scope"), turn=opts.get("turn_number"))
             return finish(400, body)
         q_blocks = inspection["blocks"]
         oo_debt, hard_oo, oo_ms = IngestRepairMerger.partitionOoViolations(paths, q_blocks.get("FILE") or (), q_blocks.get("RESOLVED_PATCH_FILES") or ())
@@ -188,8 +275,10 @@ class BridgeIngestAndQuarantineRoutes:
         if hard_oo:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             oo_msg, staged = (CaptureParser.format_errors_summary(hard_oo) or hard_oo[0]["message"]), IngestRepairMerger.listStagedQuarantineFiles(paths, quarantine_mgr, hard_oo)
-            q_meta = {"quarantine_dir": q_paths.format_rel(q_paths.quarantine_dir), "files_dir": q_paths.format_rel(q_paths.quarantine_files_dir), "errors_path": q_paths.format_rel(q_paths.quarantine_errors_path), "error_count": len(hard_oo), "errors": hard_oo, "staged_quarantine_files": staged}
-            return finish(422, {"ok": False, "quarantined": True, "oo_granularity_failed": True, "oo_backstop_exceeded": True, "quarantine": q_meta, "staged_quarantine_files": staged, "errors": hard_oo, "error": oo_msg})
+            q_meta = {"quarantine_id": inspection.get("quarantine_id"), "quarantine_dir": q_paths.format_rel(q_paths.quarantine_dir), "files_dir": q_paths.format_rel(q_paths.quarantine_files_dir), "errors_path": q_paths.format_rel(q_paths.quarantine_errors_path), "error_count": len(hard_oo), "errors": hard_oo, "staged_files": staged, "staged_quarantine_files": staged}
+            resp_oo = {"ok": False, "quarantined": True, "oo_granularity_failed": True, "oo_backstop_exceeded": True, "quarantine": q_meta, "staged_quarantine_files": staged, "errors": hard_oo, "error": oo_msg}
+            IngestReceiptAuditor.enrichQuarantineResponse(resp_oo, q_meta, request_id=opts.get("ingest_seq"), chat_scope=opts.get("origin_chat_scope"), turn=opts.get("turn_number"))
+            return finish(422, resp_oo)
         gate_resp = cls._check_cross_chat_sprint_update_gate(paths, q_blocks, opts) or cls.evaluate_ingest_write_gates(
             paths, q_blocks, q_blocks.get("RESOLVED_PATCH_FILES") or [], opts["eff_sess"], opts["base_hashes"], None,
             opts["force_overwrite"], opts["allow_high_risk"], opts["authorized_control_plane_files"], opts["is_verbose"],
@@ -199,27 +288,25 @@ class BridgeIngestAndQuarantineRoutes:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             return finish(gate_resp[0], gate_resp[1])
         opts["pre_write_shas"] = cls._snapshot_block_pre_shas(paths, q_blocks)
+        pre_state = IngestReceiptAuditor.snapshotPreState(paths, q_blocks, targets=targets, quarantine_dir=q_paths.quarantine_dir, raw_text=raw_text)
         timings_ms["validate_ms"], t_wr_0 = int(round((time.monotonic() - t_val_0) * 1000.0)), time.monotonic()
         cls._set_op(opts["bridge_cls"], route="/ingest", phase="writing", session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"])
         ok_q, q_res = quarantine_mgr.apply_quarantine(targets, applier.load_state(), source_label=opts["source_label"])
         timings_ms["write_ms"] = int(round((time.monotonic() - t_wr_0) * 1000.0))
         if not ok_q:
             return finish(400, {"ok": False, "quarantined": True, "errors": q_res.get("errors") or [], "error": q_res.get("error_summary") or "Quarantine overlay promotion failed."})
-        payload = BridgePostApplyFinalizer.finalize_post_apply(
-            paths=paths, targets=targets, active_ver=active_ver, counts=q_res["counts"], written_rels=q_res["written_files"],
-            attach_directives=q_res.get("attach_directives") or [], sprint_manifests=q_res.get("sprint_manifests") or [],
-            sprint_seeds=q_res.get("sprint_seeds") or [], sprint_updates=q_res.get("sprint_updates") or [],
-            read_requests=q_res.get("read_requests") or [], pending_parts=q_res.get("pending_parts") or [],
-            sync_common_targets=opts["sync_common_targets"], scheduler=scheduler, applier=applier, indexer=indexer,
-            run_tests=opts["run_tests"], stage_drafts=opts["stage_drafts"], is_verbose=opts["is_verbose"], route_label="/ingest",
-            origin_session_id=opts["eff_sess"], origin_tab_id=opts["origin_tab_id"], origin_chat_scope=opts["origin_chat_scope"],
-            phase_timings=timings_ms, bridge_cls=opts["bridge_cls"], sprint_id=opts.get("sprint_id"),
-            batch_id=opts.get("batch_id"), turn_number=opts.get("turn_number"),
-        )
+        payload = cls._finalize_route_apply(paths, targets, active_ver, q_res["counts"], q_res["written_files"], q_res, scheduler, applier, indexer, opts, timings_ms, "/ingest")
         IngestRepairMerger.finalizeCommit(paths, q_res["written_files"], pre_missing, payload, opts)
+        qid_eff = q_res.get("quarantine_id") or inspection.get("quarantine_id")
         payload.update({"promoted_from_quarantine": True, "archived_to": q_res.get("archived_to"), "oo_debt_items": oo_debt})
         if oo_debt:
             payload["has_oo_debt"] = True
+        IngestReceiptAuditor.attachReceiptsAndAudit(
+            paths, payload, request_id=opts.get("ingest_seq"), pre_state=pre_state,
+            counts=q_res["counts"], written_rels=q_res["written_files"], raw_text=raw_text,
+            promoted_from_quarantine=True, quarantine_id=qid_eff, targets=targets,
+            sprint_updates=q_res.get("sprint_updates"),
+        )
         return finish(200, payload)
 
     @classmethod
@@ -282,9 +369,8 @@ class BridgeIngestAndQuarantineRoutes:
 
     @staticmethod
     def _verify_candidate_oo_bounds(
-        paths: WorkspacePaths,
-        file_entries: Sequence[Tuple[str, Path, str]],
-        resolved_patches: Sequence[Tuple[str, Path, str]],
+        paths: WorkspacePaths, file_entries: Sequence[Tuple[str, Path, str]],
+        resolved_patches: Sequence[Tuple[str, Path, str]]
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Delegate <25ms in-memory OoGranularityVerifier checks to IngestRepairMerger."""
         return IngestRepairMerger.verifyOoBounds(paths, file_entries, resolved_patches)
@@ -308,10 +394,7 @@ class BridgeIngestAndQuarantineRoutes:
                 if any(int(e.get("status_code") or 400) == 409 for e in patch_errors):
                     raw_conf = [{"rel_path": e["rel_path"], "channel": e.get("channel", "PATCH"), "line": e.get("line", 1), "kind": "patch_conflict", "status_code": 409, "message": e["message"]} for e in patch_errors]
                     return 409, {"ok": False, "conflict": True, "conflicts": FileAttributionLedger(paths).enrich_conflicts(raw_conf), "error": p_err}
-                q_info = quarantine_mgr.save_quarantine(eff_raw_text, parse_res, source_label=opts["source_label"], extra_error=p_err)
-                staged = IngestRepairMerger.listStagedQuarantineFiles(paths, quarantine_mgr, q_info["errors"])
-                q_info["staged_quarantine_files"] = staged
-                return 400, {"ok": False, "quarantined": True, "quarantine": q_info, "staged_quarantine_files": staged, "errors": q_info["errors"], "error": p_err}
+                return cls._save_quarantine_response(paths, quarantine_mgr, eff_raw_text, parse_res, opts, extra_error=p_err, status_code=400, error_text=p_err)
             resolved_patch_files.extend(p_files)
         if resolved_patch_files:
             blocks["RESOLVED_PATCH_FILES"], blocks["RESOLVED_PATCH_COUNT"] = resolved_patch_files, (len(raw_patch_list) + len(accepted_new_files))
@@ -339,10 +422,10 @@ class BridgeIngestAndQuarantineRoutes:
         timings_ms["oo_check_ms"] = oo_ms
         if hard_oo:
             oo_msg = CaptureParser.format_errors_summary(hard_oo) or hard_oo[0]["message"]
-            q_info = quarantine_mgr.save_quarantine(eff_raw_text, parse_res, source_label=opts["source_label"], extra_error=oo_msg)
-            staged = IngestRepairMerger.listStagedQuarantineFiles(paths, quarantine_mgr, q_info["errors"])
-            q_info["staged_quarantine_files"] = staged
-            return 422, {"ok": False, "quarantined": True, "oo_granularity_failed": True, "oo_backstop_exceeded": True, "quarantine": q_info, "staged_quarantine_files": staged, "errors": q_info["errors"], "error": oo_msg}
+            return cls._save_quarantine_response(
+                paths, quarantine_mgr, eff_raw_text, parse_res, opts, extra_error=oo_msg,
+                status_code=422, error_text=oo_msg, extra_fields={"oo_granularity_failed": True, "oo_backstop_exceeded": True},
+            )
         opts["oo_debt_items"] = oo_debt
         return None
 
@@ -353,31 +436,40 @@ class BridgeIngestAndQuarantineRoutes:
     ) -> Tuple[int, Dict[str, Any]]:
         """Validate, gate, soft-commit <1,100L OO debt, and apply Mode B."""
         t_val_0 = time.monotonic()
-        cls._set_op(
-            opts["bridge_cls"], route="/ingest", phase="validating", session_id=opts["eff_sess"],
-            tab_id=opts["origin_tab_id"], started_at_iso=opts["started_iso"],
-            started_at_epoch=opts["started_ep"], mono_start=opts["t_req_0"],
-        )
+        cls._set_op(opts["bridge_cls"], route="/ingest", phase="validating", session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"], started_at_iso=opts["started_iso"], started_at_epoch=opts["started_ep"], mono_start=opts["t_req_0"])
         paths.ensure_dirs()
+        IngestReceiptAuditor.emitStartLog(
+            request_id=opts.get("ingest_seq"), chat_scope=opts.get("origin_chat_scope"),
+            turn=opts.get("turn_number"), merge_quarantine=opts.get("merge_quarantine"),
+            quarantine_id=opts.get("quarantine_id"),
+        )
+        pg = IngestReceiptAuditor.evaluatePendingGuard(
+            paths, merge_quarantine=opts.get("merge_quarantine"), quarantine_id=opts.get("quarantine_id"),
+            scope_id=opts["eff_scope"], chat_scope=opts.get("origin_chat_scope"),
+            session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"],
+        )
+        opts["pending_guard"] = pg
+        if pg["mode"] == "reject_stale":
+            timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
+            return finish(int(pg.get("status_code") or 409), {"ok": False, "conflict": True, "stale_quarantine": True, "quarantine_id": opts.get("quarantine_id"), "error": pg["error"]})
         IngestRepairMerger.syncDoneClaims(paths, opts)
         opts["pre_missing_targets"] = IngestRepairMerger.snapshotMissingTargets(paths, raw_text)
         validator_cls = getattr(opts["bridge_cls"], "CodeValidator", None) or CodeValidator
         active_ver, targets, validator = paths.detect_active_version(), paths.resolve_targets(), validator_cls()
         parser = CaptureParser(paths, validator)
-        stager = AtomicFileStager.for_ingest_context(
-            paths, validator, opts["eff_scope"], opts["eff_sess"], opts["origin_tab_id"],
-            opts["origin_chat_scope"], opts.get("sprint_id"), opts.get("batch_id"), True,
-        )
+        stager = AtomicFileStager.for_ingest_context(paths, validator, opts["eff_scope"], opts["eff_sess"], opts["origin_tab_id"], opts["origin_chat_scope"], opts.get("sprint_id"), opts.get("batch_id"), True)
         scheduler, indexer = TodoDagScheduler(validator), InterfaceGenerator(paths.projects_root)
         applier = LedgerApplier(paths, stager, AddendumNumberer(), scheduler, validator)
         applier._notify_sprint_state_ledger = cls._make_scoped_ledger_notifier(paths, opts)  # type: ignore[method-assign]
-        q_scope = opts["eff_scope"] if (not opts["merge_quarantine"] or paths.has_active_quarantine(opts["eff_scope"])) else None
+        should_merge = bool(pg["should_merge"])
+        q_scope = pg.get("target_scope") if should_merge else opts["eff_scope"]
+        if not should_merge and opts.get("merge_quarantine") is True:
+            legacy_scope = opts["eff_scope"] if paths.has_active_quarantine(opts["eff_scope"]) else None
+            if paths.has_active_quarantine(legacy_scope):
+                should_merge, q_scope = True, legacy_scope
         quarantine_mgr = QuarantineManager(paths, validator, applier, scope_id=q_scope)
-        if opts["merge_quarantine"] and paths.has_active_quarantine(q_scope):
-            return cls._handle_ingest_quarantine_overlay(
-                paths, quarantine_mgr, applier, scheduler, indexer, targets,
-                active_ver, raw_text, {}, opts, t_val_0, timings_ms, finish,
-            )
+        if should_merge:
+            return cls._handle_ingest_quarantine_overlay(paths, quarantine_mgr, applier, scheduler, indexer, targets, active_ver, raw_text, {}, opts, t_val_0, timings_ms, finish)
         eff_raw_text, parse_res, accepted_new_files = IngestRepairMerger.prepareIngest(paths, validator, parser, raw_text, opts)
         if parse_res["error_summary"] is None:
             su_gate = cls._check_cross_chat_sprint_update_gate(paths, parse_res["blocks"], opts)
@@ -387,10 +479,8 @@ class BridgeIngestAndQuarantineRoutes:
         blocks = dict(parse_res["blocks"])
         if parse_res["error_summary"] is not None:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
-            q_info = quarantine_mgr.save_quarantine(eff_raw_text, parse_res, source_label=opts["source_label"])
-            staged = IngestRepairMerger.listStagedQuarantineFiles(paths, quarantine_mgr, q_info["errors"])
-            q_info["staged_quarantine_files"] = staged
-            return finish(400, {"ok": False, "quarantined": True, "quarantine": q_info, "staged_quarantine_files": staged, "errors": q_info["errors"], "error": parse_res["error_summary"]})
+            q_code, q_body = cls._save_quarantine_response(paths, quarantine_mgr, eff_raw_text, parse_res, opts, status_code=400, error_text=parse_res["error_summary"])
+            return finish(q_code, q_body)
         if cls._is_read_only_ingest_blocks(blocks):
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             r_list = list(blocks.get("READ") or [])
@@ -400,18 +490,11 @@ class BridgeIngestAndQuarantineRoutes:
         if email_noop is not None:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             return finish(email_noop[0], email_noop[1])
-
-        gate_err = cls._resolve_patches_and_oo_debt(
-            paths, eff_raw_text, parse_res, blocks, accepted_new_files,
-            validator, applier, quarantine_mgr, opts, timings_ms,
-        )
+        gate_err = cls._resolve_patches_and_oo_debt(paths, eff_raw_text, parse_res, blocks, accepted_new_files, validator, applier, quarantine_mgr, opts, timings_ms)
         if gate_err is not None:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             return finish(gate_err[0], gate_err[1])
-        return cls._commit_ingested_blocks(
-            paths, eff_raw_text, parse_res, blocks, targets, active_ver, parser, stager,
-            scheduler, applier, quarantine_mgr, indexer, opts, t_val_0, timings_ms, finish,
-        )
+        return cls._commit_ingested_blocks(paths, eff_raw_text, parse_res, blocks, targets, active_ver, parser, stager, scheduler, applier, quarantine_mgr, indexer, opts, t_val_0, timings_ms, finish)
 
     @classmethod
     def _commit_ingested_blocks(
@@ -423,8 +506,8 @@ class BridgeIngestAndQuarantineRoutes:
     ) -> Tuple[int, Dict[str, Any]]:
         """Write validated Mode B channels atomically, persist state, and finalize indexes."""
         opts["pre_write_shas"] = cls._snapshot_block_pre_shas(paths, blocks)
-        timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
-        t_wr_0 = time.monotonic()
+        pre_state = IngestReceiptAuditor.snapshotPreState(paths, blocks, targets=targets, raw_text=raw_text)
+        timings_ms["validate_ms"], t_wr_0 = int(round((time.monotonic() - t_val_0) * 1000.0)), time.monotonic()
         cls._set_op(opts["bridge_cls"], route="/ingest", phase="writing", session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"])
         state, f_hash = applier.load_state(), applier.sha256_raw(raw_text)
         counts, written_rels, apply_err = applier.apply_blocks(blocks, targets, state, opts["source_label"])
@@ -432,33 +515,22 @@ class BridgeIngestAndQuarantineRoutes:
             timings_ms["write_ms"] = int(round((time.monotonic() - t_wr_0) * 1000.0))
             if "HTTP 409" in apply_err:
                 return finish(409, {"ok": False, "conflict": True, "error": apply_err})
-            q_info = quarantine_mgr.save_quarantine(raw_text, parse_res, source_label=opts["source_label"], extra_error=apply_err)
-            staged = IngestRepairMerger.listStagedQuarantineFiles(paths, quarantine_mgr, q_info["errors"])
-            q_info["staged_quarantine_files"] = staged
-            return finish(400, {"ok": False, "quarantined": True, "quarantine": q_info, "staged_quarantine_files": staged, "errors": q_info["errors"], "error": apply_err})
-
+            q_code, q_body = cls._save_quarantine_response(paths, quarantine_mgr, raw_text, parse_res, opts, extra_error=apply_err, status_code=400, error_text=apply_err)
+            return finish(q_code, q_body)
         if blocks.get("SPRINT_SEED"):
             l_lock = getattr(opts["bridge_cls"], "_LAUNCH_LOCK", None) or cls._LOCAL_LAUNCH_LOCK
             with l_lock:
                 parser.write_pending_sprint_launch("seed", blocks["SPRINT_SEED"][-1], opts["source_label"])
-
         pending_parts = stager.inspect_pending_parts(blocks.get("FILE_PART") or [], scope_id=opts["eff_scope"])
         state.setdefault("ingested_files", {})[f_hash] = {"source": opts["source_label"], "ingested_at": datetime.datetime.now().isoformat(timespec="seconds")}
         applier.save_state(state)
         timings_ms["write_ms"] = int(round((time.monotonic() - t_wr_0) * 1000.0))
-
-        payload = BridgePostApplyFinalizer.finalize_post_apply(
-            paths=paths, targets=targets, active_ver=active_ver, counts=counts,
-            written_rels=written_rels, attach_directives=blocks.get("ATTACH") or [],
-            sprint_manifests=blocks.get("SPRINT") or [], sprint_seeds=blocks.get("SPRINT_SEED") or [],
-            sprint_updates=blocks.get("SPRINT_UPDATE") or [], read_requests=blocks.get("READ") or [],
-            pending_parts=pending_parts, sync_common_targets=opts["sync_common_targets"],
-            scheduler=scheduler, applier=applier, indexer=indexer, run_tests=opts["run_tests"],
-            stage_drafts=opts["stage_drafts"], is_verbose=opts["is_verbose"], route_label="/ingest",
-            origin_session_id=opts["eff_sess"], origin_tab_id=opts["origin_tab_id"],
-            origin_chat_scope=opts["origin_chat_scope"], phase_timings=timings_ms, bridge_cls=opts["bridge_cls"],
-            sprint_id=opts.get("sprint_id"), batch_id=opts.get("batch_id"), turn_number=opts.get("turn_number"),
-        )
+        meta = {
+            "attach_directives": blocks.get("ATTACH"), "sprint_manifests": blocks.get("SPRINT"),
+            "sprint_seeds": blocks.get("SPRINT_SEED"), "sprint_updates": blocks.get("SPRINT_UPDATE"),
+            "read_requests": blocks.get("READ"), "pending_parts": pending_parts,
+        }
+        payload = cls._finalize_route_apply(paths, targets, active_ver, counts, written_rels, meta, scheduler, applier, indexer, opts, timings_ms, "/ingest")
         IngestRepairMerger.finalizeCommit(paths, written_rels, opts.get("pre_missing_targets") or set(), payload, opts)
         oo_debt = list(opts.get("oo_debt_items") or [])
         payload["oo_debt_items"] = oo_debt
@@ -469,6 +541,12 @@ class BridgeIngestAndQuarantineRoutes:
             cp = applier.merger.record_checkpoint(str(opts["sprint_id"]), str(opts.get("source_label") or "batch"), written_files=written_rels)
             if cp.get("ok"):
                 payload["checkpoint_ref"] = cp["ref"]
+        IngestReceiptAuditor.attachReceiptsAndAudit(
+            paths, payload, request_id=opts.get("ingest_seq"), pre_state=pre_state,
+            counts=counts, written_rels=written_rels, direct_blocks=blocks, raw_text=raw_text,
+            promoted_from_quarantine=False, targets=targets,
+            sprint_updates=blocks.get("SPRINT_UPDATE"), pending_guard=opts.get("pending_guard"),
+        )
         return finish(200, payload)
 
     @classmethod
@@ -476,56 +554,32 @@ class BridgeIngestAndQuarantineRoutes:
         cls, paths: WorkspacePaths, raw_text: str, source_label: str = "chatx-bridge",
         base_hashes: Optional[Dict[str, str]] = None, force_overwrite: bool = False,
         allow_high_risk: bool = False, authorized_control_plane_files: Optional[Iterable[str]] = None,
-        merge_quarantine: bool = False, sync_common_targets: Optional[Sequence[str]] = None,
+        merge_quarantine: Optional[bool] = None, sync_common_targets: Optional[Sequence[str]] = None,
         run_tests: bool = False, stage_drafts: bool = False, verbose: Optional[bool] = None,
         origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None,
         origin_chat_scope: Optional[str] = None, symbol_base_hashes: Optional[Dict[str, str]] = None,
         sprint_id: Optional[str] = None, batch_id: Optional[str] = None,
         auto_format: bool = False, bridge_cls: Any = None, turn_number: Optional[Any] = None,
+        quarantine_id: Optional[str] = None,
     ) -> Tuple[int, Dict[str, Any]]:
         """Coordinate per-project WRITE locks, enforce gates, and apply Mode B."""
         from mxy.tasks.BridgeConcurrencyCoordinator import BridgeConcurrencyCoordinator
 
         is_verbose = bool(getattr(bridge_cls, "verbose", False)) if verbose is None else bool(verbose)
-        t_req_0 = time.monotonic()
-        started_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        started_ep = round(time.time(), 3)
         eff_sess, eff_scope = cls._resolve_session_and_scope(paths, origin_session_id, origin_tab_id, bridge_cls)
-        timings_ms = {"queued_ms": 0, "validate_ms": 0, "write_ms": 0, "interface_inventory_ms": 0, "bundle_ms": 0, "test_ms": 0, "total_ms": 0}
-        write_scopes = BridgeConcurrencyCoordinator.infer_ingest_write_scopes(
-            paths, raw_text, merge_quarantine=bool(merge_quarantine), eff_scope=eff_scope
-        )
+        write_scopes = BridgeConcurrencyCoordinator.infer_ingest_write_scopes(paths, raw_text, merge_quarantine=bool(merge_quarantine or quarantine_id), eff_scope=eff_scope)
         opts: Dict[str, Any] = {
             "source_label": source_label, "base_hashes": base_hashes, "symbol_base_hashes": symbol_base_hashes,
             "force_overwrite": force_overwrite, "allow_high_risk": allow_high_risk,
-            "authorized_control_plane_files": authorized_control_plane_files, "merge_quarantine": merge_quarantine,
+            "authorized_control_plane_files": authorized_control_plane_files,
+            "merge_quarantine": merge_quarantine, "quarantine_id": quarantine_id,
             "sync_common_targets": sync_common_targets, "run_tests": run_tests, "stage_drafts": stage_drafts,
             "auto_format": bool(auto_format), "is_verbose": is_verbose, "eff_sess": eff_sess,
             "eff_scope": eff_scope, "origin_tab_id": origin_tab_id, "origin_chat_scope": origin_chat_scope,
             "sprint_id": sprint_id, "batch_id": batch_id,
-            "turn_number": cls._parse_turn_number(turn_number, source_label),
-            "started_iso": started_iso, "started_ep": started_ep, "t_req_0": t_req_0, "bridge_cls": bridge_cls,
+            "turn_number": cls._parse_turn_number(turn_number, source_label), "bridge_cls": bridge_cls,
         }
-
-        def finish(status_code: int, body_dict: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-            timings_ms["total_ms"] = int(round((time.monotonic() - t_req_0) * 1000.0))
-            body_dict["timings_ms"] = dict(timings_ms)
-            return cls._stamp_finish_payload(paths, opts, status_code, body_dict)
-
-        cls._set_op(
-            bridge_cls, route="/ingest", phase="queued", session_id=eff_sess,
-            tab_id=origin_tab_id, started_at_iso=started_iso, started_at_epoch=started_ep,
-            mono_start=t_req_0, scopes=write_scopes,
-        )
-        try:
-            timings_ms["queued_ms"] = cls._enter_fifo("/ingest", eff_sess, t_req_0, bridge_cls, scopes=write_scopes)
-            try:
-                opts["ingest_seq"] = FileAttributionLedger(paths.with_scope(None)).next_ingest_seq()
-                return cls._run_locked_ingest(paths, raw_text, opts, timings_ms, finish)
-            finally:
-                cls._exit_fifo(bridge_cls)
-        finally:
-            cls._clear_op(bridge_cls)
+        return cls._run_serialized_route("/ingest", paths, write_scopes, opts, lambda t_ms, fin: cls._run_locked_ingest(paths, raw_text, opts, t_ms, fin))
 
     @classmethod
     def _run_locked_apply_quarantine(
@@ -534,68 +588,52 @@ class BridgeIngestAndQuarantineRoutes:
     ) -> Tuple[int, Dict[str, Any]]:
         """Validate active quarantine shard, enforce write gates, and promote if clean."""
         t_val_0 = time.monotonic()
-        cls._set_op(
-            opts["bridge_cls"], route="/apply-quarantine", phase="validating",
-            session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"],
-            started_at_iso=opts["started_iso"], started_at_epoch=opts["started_ep"], mono_start=opts["t_req_0"],
-        )
+        cls._set_op(opts["bridge_cls"], route="/apply-quarantine", phase="validating", session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"], started_at_iso=opts["started_iso"], started_at_epoch=opts["started_ep"], mono_start=opts["t_req_0"])
         paths.ensure_dirs()
-        active_ver, targets = paths.detect_active_version(), paths.resolve_targets()
+        IngestReceiptAuditor.emitStartLog(request_id=opts.get("ingest_seq"), chat_scope=opts.get("origin_chat_scope"), turn=opts.get("turn_number"), merge_quarantine=True, quarantine_id=opts.get("quarantine_id"))
         q_scope = opts["eff_scope"] if paths.has_active_quarantine(opts["eff_scope"]) else None
-        validator = CodeValidator()
-        stager = AtomicFileStager.for_ingest_context(
-            paths, validator, q_scope, opts["eff_sess"], opts["origin_tab_id"],
-            opts["origin_chat_scope"], opts.get("sprint_id"), opts.get("batch_id"), True,
-        )
+        if opts.get("quarantine_id"):
+            pg = IngestReceiptAuditor.evaluatePendingGuard(paths, merge_quarantine=True, quarantine_id=opts.get("quarantine_id"), scope_id=opts["eff_scope"], chat_scope=opts.get("origin_chat_scope"), session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"])
+            if pg["mode"] == "reject_stale":
+                timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
+                return finish(int(pg.get("status_code") or 409), {"ok": False, "conflict": True, "stale_quarantine": True, "quarantine_id": opts.get("quarantine_id"), "error": pg["error"]})
+            q_scope = pg.get("target_scope") or q_scope
+        active_ver, targets, validator = paths.detect_active_version(), paths.resolve_targets(), CodeValidator()
+        stager = AtomicFileStager.for_ingest_context(paths, validator, q_scope, opts["eff_sess"], opts["origin_tab_id"], opts["origin_chat_scope"], opts.get("sprint_id"), opts.get("batch_id"), True)
         scheduler, indexer = TodoDagScheduler(validator), InterfaceGenerator(paths.projects_root)
         applier = LedgerApplier(paths, stager, AddendumNumberer(), scheduler, validator)
         applier._notify_sprint_state_ledger = cls._make_scoped_ledger_notifier(paths, opts)  # type: ignore[method-assign]
         quarantine_mgr = QuarantineManager(paths, validator, applier, scope_id=q_scope)
-
         inspection = quarantine_mgr.inspect_and_validate_quarantine()
         if not inspection["ok"]:
             timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
             return finish(400, cls._format_quarantine_failure(quarantine_mgr.paths, inspection, include_broken_count=False, quarantine_mgr=quarantine_mgr))
-
         blocks = inspection["blocks"]
         for gate_out in (
             cls._check_cross_chat_sprint_update_gate(paths, blocks, opts),
-            cls.evaluate_ingest_write_gates(
-                paths, blocks, blocks.get("RESOLVED_PATCH_FILES") or [], opts["eff_sess"],
-                opts["base_hashes"], None, opts["force_overwrite"], opts["allow_high_risk"],
-                opts["authorized_control_plane_files"], opts["is_verbose"], bridge_cls=opts["bridge_cls"],
-                sprint_id=opts.get("sprint_id"), chat_scope=opts.get("origin_chat_scope"),
-            ),
+            cls.evaluate_ingest_write_gates(paths, blocks, blocks.get("RESOLVED_PATCH_FILES") or [], opts["eff_sess"], opts["base_hashes"], None, opts["force_overwrite"], opts["allow_high_risk"], opts["authorized_control_plane_files"], opts["is_verbose"], bridge_cls=opts["bridge_cls"], sprint_id=opts.get("sprint_id"), chat_scope=opts.get("origin_chat_scope")),
         ):
             if gate_out is not None:
                 timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
                 return finish(gate_out[0], gate_out[1])
-
         pre_missing = {paths.format_rel(tp) for _, tp, *_ in (blocks.get("FILE") or ()) if isinstance(tp, Path) and not tp.is_file()}
         opts["pre_write_shas"] = cls._snapshot_block_pre_shas(paths, blocks)
-        timings_ms["validate_ms"] = int(round((time.monotonic() - t_val_0) * 1000.0))
-        t_wr_0 = time.monotonic()
+        pre_state = IngestReceiptAuditor.snapshotPreState(paths, blocks, targets=targets, quarantine_dir=quarantine_mgr.paths.quarantine_dir)
+        timings_ms["validate_ms"], t_wr_0 = int(round((time.monotonic() - t_val_0) * 1000.0)), time.monotonic()
         cls._set_op(opts["bridge_cls"], route="/apply-quarantine", phase="writing", session_id=opts["eff_sess"], tab_id=opts["origin_tab_id"])
         ok_q, q_res = quarantine_mgr.apply_quarantine(targets, applier.load_state(), source_label=opts["source_label"])
         timings_ms["write_ms"] = int(round((time.monotonic() - t_wr_0) * 1000.0))
         if not ok_q:
             return finish(400, {"ok": False, "quarantined": True, "errors": q_res.get("errors") or [], "error": q_res.get("error_summary") or "Quarantine promotion failed."})
-
-        payload = BridgePostApplyFinalizer.finalize_post_apply(
-            paths=paths, targets=targets, active_ver=active_ver, counts=q_res["counts"],
-            written_rels=q_res["written_files"], attach_directives=q_res.get("attach_directives") or [],
-            sprint_manifests=q_res.get("sprint_manifests") or [], sprint_seeds=q_res.get("sprint_seeds") or [],
-            sprint_updates=q_res.get("sprint_updates") or [], read_requests=q_res.get("read_requests") or [],
-            pending_parts=q_res.get("pending_parts") or [], sync_common_targets=opts["sync_common_targets"],
-            scheduler=scheduler, applier=applier, indexer=indexer, run_tests=opts["run_tests"],
-            stage_drafts=opts["stage_drafts"], is_verbose=opts["is_verbose"], route_label="/apply-quarantine",
-            origin_session_id=opts["eff_sess"], origin_tab_id=opts["origin_tab_id"],
-            origin_chat_scope=opts["origin_chat_scope"], phase_timings=timings_ms, bridge_cls=opts["bridge_cls"],
-            sprint_id=opts.get("sprint_id"), batch_id=opts.get("batch_id"), turn_number=opts.get("turn_number"),
-        )
+        payload = cls._finalize_route_apply(paths, targets, active_ver, q_res["counts"], q_res["written_files"], q_res, scheduler, applier, indexer, opts, timings_ms, "/apply-quarantine")
         IngestRepairMerger.finalizeCommit(paths, q_res["written_files"], pre_missing, payload, opts)
-        payload["promoted_from_quarantine"] = True
-        payload["archived_to"] = q_res.get("archived_to")
+        qid_eff = q_res.get("quarantine_id") or inspection.get("quarantine_id")
+        payload.update({"promoted_from_quarantine": True, "archived_to": q_res.get("archived_to")})
+        IngestReceiptAuditor.attachReceiptsAndAudit(
+            paths, payload, request_id=opts.get("ingest_seq"), pre_state=pre_state,
+            counts=q_res["counts"], written_rels=q_res["written_files"], promoted_from_quarantine=True,
+            quarantine_id=qid_eff, targets=targets, sprint_updates=q_res.get("sprint_updates"),
+        )
         return finish(200, payload)
 
     @classmethod
@@ -608,16 +646,13 @@ class BridgeIngestAndQuarantineRoutes:
         origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None,
         origin_chat_scope: Optional[str] = None, sprint_id: Optional[str] = None,
         batch_id: Optional[str] = None, bridge_cls: Any = None, turn_number: Optional[Any] = None,
+        quarantine_id: Optional[str] = None,
     ) -> Tuple[int, Dict[str, Any]]:
         """Coordinate per-project WRITE locks, validate quarantine shard, and promote."""
         from mxy.tasks.BridgeConcurrencyCoordinator import BridgeConcurrencyCoordinator
 
         is_verbose = bool(getattr(bridge_cls, "verbose", False)) if verbose is None else bool(verbose)
-        t_req_0 = time.monotonic()
-        started_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        started_ep = round(time.time(), 3)
         eff_sess, eff_scope = cls._resolve_session_and_scope(paths, origin_session_id, origin_tab_id, bridge_cls)
-        timings_ms = {"queued_ms": 0, "validate_ms": 0, "write_ms": 0, "interface_inventory_ms": 0, "bundle_ms": 0, "test_ms": 0, "total_ms": 0}
         write_scopes = BridgeConcurrencyCoordinator.infer_quarantine_write_scopes(paths, eff_scope=eff_scope)
         opts: Dict[str, Any] = {
             "source_label": source_label, "base_hashes": base_hashes, "force_overwrite": force_overwrite,
@@ -625,29 +660,9 @@ class BridgeIngestAndQuarantineRoutes:
             "sync_common_targets": sync_common_targets, "run_tests": run_tests, "stage_drafts": stage_drafts,
             "is_verbose": is_verbose, "eff_sess": eff_sess, "eff_scope": eff_scope, "origin_tab_id": origin_tab_id,
             "origin_chat_scope": origin_chat_scope, "sprint_id": sprint_id, "batch_id": batch_id,
-            "turn_number": cls._parse_turn_number(turn_number, source_label),
-            "started_iso": started_iso, "started_ep": started_ep, "t_req_0": t_req_0, "bridge_cls": bridge_cls,
+            "quarantine_id": quarantine_id, "turn_number": cls._parse_turn_number(turn_number, source_label), "bridge_cls": bridge_cls,
         }
-
-        def finish(status_code: int, body_dict: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-            timings_ms["total_ms"] = int(round((time.monotonic() - t_req_0) * 1000.0))
-            body_dict["timings_ms"] = dict(timings_ms)
-            return cls._stamp_finish_payload(paths, opts, status_code, body_dict)
-
-        cls._set_op(
-            bridge_cls, route="/apply-quarantine", phase="queued", session_id=eff_sess,
-            tab_id=origin_tab_id, started_at_iso=started_iso, started_at_epoch=started_ep,
-            mono_start=t_req_0, scopes=write_scopes,
-        )
-        try:
-            timings_ms["queued_ms"] = cls._enter_fifo("/apply-quarantine", eff_sess, t_req_0, bridge_cls, scopes=write_scopes)
-            try:
-                opts["ingest_seq"] = FileAttributionLedger(paths.with_scope(None)).next_ingest_seq()
-                return cls._run_locked_apply_quarantine(paths, opts, timings_ms, finish)
-            finally:
-                cls._exit_fifo(bridge_cls)
-        finally:
-            cls._clear_op(bridge_cls)
+        return cls._run_serialized_route("/apply-quarantine", paths, write_scopes, opts, lambda t_ms, fin: cls._run_locked_apply_quarantine(paths, opts, t_ms, fin))
 
     @classmethod
     def execute_open_in_emacs(
@@ -685,6 +700,7 @@ class BridgeIngestAndQuarantineRoutes:
         bid_str = str(body.get("batch_id") or body.get("batchId") or "").strip() or None
         raw_turn = next((body.get(k) for k in ("turn_number", "turnNumber", "turn") if body.get(k) is not None), None)
         auto_fmt = bool(body.get("auto_format") or body.get("autoFormat", False))
+        merge_opt, qid_opt = IngestReceiptAuditor.parseMergeOptions(body)
         kwargs: Dict[str, Any] = {
             "base_hashes": raw_b if isinstance(raw_b, dict) else None, "force_overwrite": bool(body.get("force_overwrite", False)),
             "allow_high_risk": bool(body.get("allow_high_risk", False)), "authorized_control_plane_files": raw_auth if isinstance(raw_auth, list) else None,
@@ -699,7 +715,7 @@ class BridgeIngestAndQuarantineRoutes:
                 handler._send_json(400, {"ok": False, "ingest_seq": iseq, "error": "Empty raw_text capture payload."}, origin)
                 return True
             raw_sb = body.get("symbol_base_hashes")
-            kwargs.update({"raw_text": raw_text, "source_label": str(body.get("source_label") or "chatx-bridge").strip()[:80], "merge_quarantine": bool(body.get("merge_quarantine", False)), "symbol_base_hashes": raw_sb if isinstance(raw_sb, dict) else None})
+            kwargs.update({"raw_text": raw_text, "source_label": str(body.get("source_label") or "chatx-bridge").strip()[:80], "merge_quarantine": merge_opt, "symbol_base_hashes": raw_sb if isinstance(raw_sb, dict) else None})
             fn, fallback = getattr(handler, "execute_ingest", None), cls.execute_ingest
         else:
             kwargs["source_label"] = str(body.get("source_label") or "gemx-quarantine").strip()[:80]
@@ -708,12 +724,9 @@ class BridgeIngestAndQuarantineRoutes:
         is_hodo = getattr(fn, "__qualname__", "") in ("HodoBridgeHandler.execute_ingest", "HodoBridgeHandler.execute_apply_quarantine")
         eff_fn = None if is_hodo else fn
         params = inspect.signature(eff_fn).parameters if callable(eff_fn) else None
-        if sid_str is not None and (params is None or "sprint_id" in params):
-            kwargs["sprint_id"] = sid_str
-        if bid_str is not None and (params is None or "batch_id" in params):
-            kwargs["sprint_id"], kwargs["batch_id"] = kwargs.get("sprint_id"), bid_str
-        if raw_turn is not None and (params is None or "turn_number" in params):
-            kwargs["turn_number"] = raw_turn
+        for k_opt, v_opt in (("sprint_id", sid_str), ("batch_id", bid_str), ("turn_number", raw_turn), ("quarantine_id", qid_opt)):
+            if v_opt is not None and (params is None or k_opt in params):
+                kwargs[k_opt] = v_opt
         if route == "/ingest" and auto_fmt and (params is None or "auto_format" in params):
             kwargs["auto_format"] = True
         if callable(eff_fn):

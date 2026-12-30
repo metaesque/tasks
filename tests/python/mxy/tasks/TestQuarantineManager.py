@@ -20,6 +20,7 @@ for p in (LIB_PYTHON, TODO_BIN):
 import sync_todos  # noqa: E402
 from mxy.tasks.CaptureParser import CaptureParser  # noqa: E402
 from mxy.tasks.LedgerApplier import LedgerApplier  # noqa: E402
+from mxy.tasks.QuarantineBatchLedger import QuarantineBatchLedger  # noqa: E402
 from mxy.tasks.QuarantineManager import QuarantineManager  # noqa: E402
 from mxy.tasks.WorkspacePaths import WorkspacePaths  # noqa: E402
 
@@ -76,9 +77,7 @@ class TestQuarantineManager(unittest.TestCase):
         self.assertFalse(parse_res["ok"])
         self.assertEqual(len(parse_res["errors"]), 3)
 
-        q_info = self.mgr.save_quarantine(
-            raw_bad_capture, parse_res, source_label="turn-2-bad"
-        )
+        q_info = self.mgr.save_quarantine(raw_bad_capture, parse_res, source_label="turn-2-bad")
         self.assertEqual(q_info["file_count"], 4)
         self.assertEqual(q_info["broken_file_count"], 2)
         self.assertEqual(q_info["error_count"], 3)
@@ -828,6 +827,87 @@ class TestQuarantineManager(unittest.TestCase):
         self.assertEqual(res_a["scope_id"], "gemx_10")
         self.assertFalse(self.paths.has_active_quarantine())
         self.assertFalse(self.paths.quarantine_root_dir.exists())
+
+    def test_save_quarantine_lifecycle(self) -> None:
+        """Mints turn-scoped quarantine IDs and supersedes prior pending batches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "tasks" / "data").mkdir(parents=True, exist_ok=True)
+            (root / "tasks" / "lib").mkdir(parents=True, exist_ok=True)
+            paths = WorkspacePaths(projects_root=root, domain_project="tasks")
+            mgr = QuarantineManager(paths, scope_id="gemx_705989253")
+            parser = CaptureParser(paths)
+
+            raw_t9 = (
+                "[FILE:tasks/lib/t9_ok.py]\nVALUE = 9\n[/FILE:tasks/lib/t9_ok.py]\n"
+                "[FILE:tasks/lib/t9_bad.py]\ndef broken(:\n[/FILE:tasks/lib/t9_bad.py]\n"
+            )
+            q9 = mgr.save_quarantine(
+                raw_t9, parser.parse_with_quarantine(raw_t9),
+                chat_scope="/app/chat999999", session_id="gemx:705989253",
+                tab_id=705989253, turn_index=9,
+            )
+            self.assertTrue(q9["quarantine_id"].startswith("gemx_705989253_t9_"))
+            self.assertEqual(q9["staged_files"], ["tasks/lib/t9_ok.py"])
+            self.assertEqual(q9["broken_files"], ["tasks/lib/t9_bad.py"])
+
+            raw_t21 = (
+                "[FILE:tasks/lib/t21_ok.py]\nVALUE = 21\n[/FILE:tasks/lib/t21_ok.py]\n"
+                "[FILE:tasks/lib/t21_bad.py]\ndef broken(:\n[/FILE:tasks/lib/t21_bad.py]\n"
+            )
+            q21 = mgr.save_quarantine(
+                raw_t21, parser.parse_with_quarantine(raw_t21),
+                chat_scope="/app/chat999999", session_id="gemx:705989253",
+                tab_id=705989253, turn_index=21,
+            )
+            self.assertTrue(q21["quarantine_id"].startswith("gemx_705989253_t21_"))
+            self.assertNotEqual(q9["quarantine_id"], q21["quarantine_id"])
+            self.assertEqual(q21["staged_files"], ["tasks/lib/t21_ok.py"])
+
+            hist9 = QuarantineBatchLedger.loadBatchRecord(paths, q9["quarantine_id"])
+            self.assertEqual(hist9["status"], QuarantineBatchLedger.STATUS_SUPERSEDED)
+            self.assertEqual(hist9["superseded_by"], q21["quarantine_id"])
+
+    def test_overlay_quarantine_files_mem(self) -> None:
+        """Promotes staged files alongside delta-only fixed MEM and marks promoted."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "tasks" / "data").mkdir(parents=True, exist_ok=True)
+            (root / "tasks" / "lib").mkdir(parents=True, exist_ok=True)
+            (root / "qs" / "data" / "memory").mkdir(parents=True, exist_ok=True)
+            paths = WorkspacePaths(projects_root=root, domain_project="tasks")
+            mgr = QuarantineManager(paths, scope_id="gemx_705989253")
+            parser = CaptureParser(paths)
+
+            raw_bad = (
+                "[FILE:tasks/lib/staged_ok.py]\nANSWER = 42\n[/FILE:tasks/lib/staged_ok.py]\n"
+                '[MEM]\n{"kind":"MEM","scope":"workspace","slug":"x","summary":"[DO-NOT-INGEST-PERSONAL-OR-THIRD-PARTY] bad"}\n[/MEM]\n'
+            )
+            q_info = mgr.save_quarantine(
+                raw_bad, parser.parse_with_quarantine(raw_bad),
+                chat_scope="/app/chat705989", tab_id=705989253, turn_index=9,
+            )
+            self.assertEqual(q_info["staged_files"], ["tasks/lib/staged_ok.py"])
+            pre_chk = mgr.inspect_and_validate_quarantine()
+            self.assertFalse(pre_chk["ok"])
+
+            raw_fix = (
+                '[MEM]\n{"kind":"MEM","scope":"workspace","category":"preference",'
+                '"slug":"quar-heal","summary":"Promote staged files with MEM delta"}\n[/MEM]\n'
+            )
+            ov = mgr.overlay_quarantine_files(raw_fix)
+            self.assertTrue(ov["ok"], ov.get("error_summary"))
+            self.assertEqual(len(ov["blocks"].get("MEM") or []), 1)
+
+            ok, res = mgr.apply_quarantine(paths.resolve_targets(), mgr.applier.load_state())
+            self.assertTrue(ok, res)
+            self.assertEqual(res["status"], QuarantineBatchLedger.STATUS_PROMOTED)
+            self.assertEqual(res["quarantine_id"], q_info["quarantine_id"])
+            self.assertTrue((root / "tasks" / "lib" / "staged_ok.py").is_file())
+            self.assertTrue((root / "qs" / "data" / "memory" / "memories.jsonl").is_file())
+            self.assertIsNone(QuarantineBatchLedger.findPendingBatch(paths, scope_id="gemx_705989253"))
+            hist = QuarantineBatchLedger.loadBatchRecord(paths, q_info["quarantine_id"])
+            self.assertEqual(hist["status"], QuarantineBatchLedger.STATUS_PROMOTED)
 
 class TestQuarantineManagerRfqPromotion(unittest.TestCase):
     """Verify broken [RFQ:<project>] captures quarantine cleanly and promote once repaired."""

@@ -166,22 +166,57 @@ class TestBridgeIngestAndQuarantineRoutes(unittest.TestCase):
         self.assertTrue("top = 10" in merged_txt and "bot = 40" in merged_txt)
 
     def test_quarantine_save_overlay_and_apply_quarantine_http_routes(self) -> None:
+        """Verifies quarantine_id, pending guard, 4-bucket receipts, logs, & /status."""
+        from mxy.tasks.BridgeRuntimeCoordinator import BridgeRuntimeCoordinator
+        from mxy.tasks.BridgeStatusSnapshotBuilder import BridgeStatusSnapshotBuilder
+
         handler = _FakeIngestHandler(self.paths)
+        handler.BRIDGE_VERSION = "1.13.5"
+        handler.read_last_test_status = lambda *a, **k: {}
+        handler.peek_pending_sprint_launch = lambda *a, **k: None
         raw_pair = "[FILE:alpha/lib/good.py]\na = 1\n[/FILE]\n[FILE:alpha/lib/bad.py]\ndef broken(:\n[/FILE]"
-        self.assertTrue(BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": raw_pair}, "https://gemini.google.com"))
-        self.assertEqual(handler.responses[-1][0], 400)
-        self.assertTrue(handler.responses[-1][1]["quarantined"])
-        self.assertEqual(handler.responses[-1][1]["staged_quarantine_files"], ["alpha/lib/good.py"])
+        log_buf = io.StringIO()
+        with contextlib.redirect_stdout(log_buf):
+            self.assertTrue(BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": raw_pair, "turn_number": 9}, "https://gemini.google.com", req_session_id="gemx:705", req_tab_id=705, req_chat_scope="/app/chat705"))
+        c1, r1, _ = handler.responses[-1]
+        self.assertEqual((c1, r1["quarantined"], r1["staged_quarantine_files"]), (400, True, ["alpha/lib/good.py"]))
+        qid = r1["quarantine_id"]
+        self.assertTrue(str(qid).startswith("gemx_705_t9_"))
+        self.assertTrue("INGEST_QUARANTINE" in log_buf.getvalue())
 
-        self.assertTrue(BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/apply-quarantine", {}, "https://gemini.google.com"))
-        self.assertEqual(handler.responses[-1][0], 400)
-        self.assertEqual(handler.responses[-1][1]["staged_quarantine_files"], ["alpha/lib/good.py"])
+        snap = BridgeStatusSnapshotBuilder.buildUncached(handler, self.paths, type(handler), BridgeRuntimeCoordinator, "gemx:705", 705, "/app/chat705", None, None, "gemx:705", "gemx_705", 11)
+        self.assertEqual(snap["pending_quarantine"]["quarantine_id"], qid)
+        self.assertEqual(snap["pending_quarantine"]["staged_files"], ["alpha/lib/good.py"])
 
-        fix_req = {"raw_text": "[FILE:alpha/lib/bad.py]\ndef fixed() -> int:\n    return 7\n[/FILE]", "merge_quarantine": True}
-        self.assertTrue(BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", fix_req, "https://gemini.google.com"))
-        self.assertEqual(handler.responses[-1][0], 200)
-        self.assertTrue(handler.responses[-1][1]["promoted_from_quarantine"])
-        self.assertTrue((self.root / "alpha" / "lib" / "good.py").is_file() and (self.root / "alpha" / "lib" / "bad.py").is_file())
+        self.assertTrue(BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/apply-quarantine", {}, "https://gemini.google.com", req_session_id="gemx:705", req_tab_id=705, req_chat_scope="/app/chat705"))
+        self.assertEqual((handler.responses[-1][0], handler.responses[-1][1]["staged_quarantine_files"]), (400, ["alpha/lib/good.py"]))
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": "[FILE:alpha/lib/side.py]\ns = 1\n[/FILE]"}, "https://gemini.google.com", req_session_id="gemx:705", req_tab_id=705, req_chat_scope="/app/chat705")
+        self.assertEqual(handler.responses[-1][1]["pending_quarantine"]["quarantine_id"], qid)
+        self.assertTrue("staged file" in str(handler.responses[-1][1].get("pending_quarantine_warning") or ""))
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": "[FILE:alpha/lib/side.py]\ns = 2\n[/FILE]", "merge_quarantine": False}, "https://gemini.google.com", req_session_id="gemx:705", req_tab_id=705, req_chat_scope="/app/chat705")
+        self.assertIsNone(handler.responses[-1][1].get("pending_quarantine_warning"))
+        self.assertEqual(handler.responses[-1][1]["merge_quarantine_mode"], "delta_only")
+
+        fix_buf = io.StringIO()
+        fix_req = {"raw_text": "[FILE:alpha/lib/bad.py]\ndef fixed() -> int:\n    return 7\n[/FILE]", "merge_quarantine": True, "quarantine_id": qid, "turn_number": 11}
+        with contextlib.redirect_stdout(fix_buf):
+            self.assertTrue(BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", fix_req, "https://gemini.google.com", req_session_id="gemx:705", req_tab_id=705, req_chat_scope="/app/chat705"))
+        c_fix, r_fix, _ = handler.responses[-1]
+        self.assertEqual((c_fix, r_fix["promoted_from_quarantine"], r_fix["quarantine_id"]), (200, True, qid))
+        self.assertEqual((r_fix["direct_files_written"], r_fix["quarantine_files_promoted"], r_fix["total_mutations"]), (["alpha/lib/bad.py"], ["alpha/lib/good.py"], 2))
+        self.assertTrue((self.root / "alpha/lib/good.py").is_file() and (self.root / "alpha/lib/bad.py").is_file())
+        out_txt = fix_buf.getvalue()
+        self.assertTrue("INGEST_START" in out_txt and "INGEST_OP op=OVERLAY_PROMOTE rel_path=alpha/lib/good.py" in out_txt and "INGEST_COMMIT" in out_txt)
+
+        BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", fix_req, "https://gemini.google.com", req_session_id="gemx:705", req_tab_id=705, req_chat_scope="/app/chat705")
+        self.assertEqual((handler.responses[-1][0], handler.responses[-1][1]["stale_quarantine"]), (409, True))
+
+        snap2 = BridgeStatusSnapshotBuilder.buildUncached(handler, self.paths, type(handler), BridgeRuntimeCoordinator, "gemx:705", 705, "/app/chat705", None, None, "gemx:705", "gemx_705", 11)
+        self.assertIsNone(snap2["pending_quarantine"])
 
     def test_cross_chat_ingest_isolates_sprint_ledgers_and_refuses_foreign_sprint_updates(self) -> None:
         from mxy.tasks.SprintStateLedger import SprintStateLedger
@@ -337,74 +372,36 @@ class TestBridgeIngestAndQuarantineRoutes(unittest.TestCase):
 
     def test_execute_ingest_multipart_ledger_credit(self) -> None:
         """Verify batch-scoped FILE_PART isolation and external_writes assembly credit."""
-        import contextlib
-        import io
         from mxy.tasks.AtomicFileStager import AtomicFileStager
         from mxy.tasks.SprintStateLedger import SprintStateLedger
 
-        mgr = SprintStateLedger(self.paths)
-        rel = "alpha/lib/python/mxy/alpha/MultiPartSvc.py"
+        mgr, rel = SprintStateLedger(self.paths), "alpha/lib/python/mxy/alpha/MultiPartSvc.py"
         mgr.register_or_update_sprint(
-            {
-                "sprint_id": "P2.6-mp",
-                "title": "Multipart Credit Sprint",
-                "target_projects": ["alpha"],
-                "batches": [
-                    {"id": "B1", "title": "First", "gear": "MED", "expected_files": ["alpha/lib/one.py"], "prompt": "One"},
-                    {"id": "B2", "title": "Second", "gear": "MED", "expected_files": [rel], "prompt": "Two"},
-                ],
-            },
-            session_id="gemx:33",
-            tab_id=33,
-            chat_scope="/app/mp-chat",
+            {"sprint_id": "P2.6-mp", "title": "Multipart Credit Sprint", "target_projects": ["alpha"], "batches": [
+                {"id": "B1", "title": "First", "gear": "MED", "expected_files": ["alpha/lib/one.py"], "prompt": "One"},
+                {"id": "B2", "title": "Second", "gear": "MED", "expected_files": [rel], "prompt": "Two"},
+            ]},
+            session_id="gemx:33", tab_id=33, chat_scope="/app/mp-chat",
         )
-        # Seed an orphaned PART=1/2 in B1, then advance active ledger to B2
-        stale_stager = AtomicFileStager(
-            self.paths, scope_id="gemx:33", sprint_id="P2.6-mp", batch_id="B1"
-        )
+        stale_stager = AtomicFileStager(self.paths, scope_id="gemx:33", sprint_id="P2.6-mp", batch_id="B1")
         with contextlib.redirect_stdout(io.StringIO()):
-            stale_stager.stage_or_assemble_parts(
-                [(rel, self.root / rel, 1, 2, "class BrokenFromB1:\n")], "stale-b1"
-            )
+            stale_stager.stage_or_assemble_parts([(rel, self.root / rel, 1, 2, "class BrokenFromB1:\n")], "stale-b1")
         ledger = mgr.load_ledger("P2.6-mp")
         assert ledger is not None
-        ledger["current_batch_index"] = 1
-        ledger["batches"][0]["status"] = "DONE"
+        ledger["current_batch_index"], ledger["batches"][0]["status"] = 1, "DONE"
         mgr.save_ledger(ledger)
 
         handler = _FakeIngestHandler(self.paths)
-        p1_raw = (
-            f"[FILE:{rel} PART=1/2]\n"
-            '"""Multipart service."""\n\n'
-            "class MultiPartSvc:\n"
-            '    """Multipart service."""\n'
-            f"[/FILE:{rel}]"
-        )
-        BridgeIngestAndQuarantineRoutes.handle_post_route(
-            handler, "/ingest", {"raw_text": p1_raw, "sprint_id": "P2.6-mp"},
-            "https://gemini.google.com", req_session_id="gemx:33", req_tab_id=33, req_chat_scope="/app/mp-chat",
-        )
-        self.assertEqual(handler.responses[-1][0], 200)
-        self.assertEqual(len(handler.responses[-1][1]["pending_parts"]), 1)
-        self.assertEqual(stale_stager.inspect_pending_parts(None), [])
+        p1_raw = f'[FILE:{rel} PART=1/2]\n"""Multipart service."""\n\nclass MultiPartSvc:\n    """Multipart service."""\n[/FILE:{rel}]'
+        BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": p1_raw, "sprint_id": "P2.6-mp"}, "https://gemini.google.com", req_session_id="gemx:33", req_tab_id=33, req_chat_scope="/app/mp-chat")
+        self.assertEqual((handler.responses[-1][0], len(handler.responses[-1][1]["pending_parts"]), stale_stager.inspect_pending_parts(None)), (200, 1, []))
 
-        p2_raw = (
-            f"[FILE:{rel} PART=2/2]\n"
-            "    def compute(self) -> int:\n"
-            '        """Return constant."""\n'
-            "        return 77\n"
-            f"[/FILE:{rel}]"
-        )
-        BridgeIngestAndQuarantineRoutes.handle_post_route(
-            handler, "/ingest", {"raw_text": p2_raw, "sprint_id": "P2.6-mp"},
-            "https://gemini.google.com", req_session_id="gemx:33", req_tab_id=33, req_chat_scope="/app/mp-chat",
-        )
+        p2_raw = f'[FILE:{rel} PART=2/2]\n    def compute(self) -> int:\n        """Return constant."""\n        return 77\n[/FILE:{rel}]'
+        BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": p2_raw, "sprint_id": "P2.6-mp"}, "https://gemini.google.com", req_session_id="gemx:33", req_tab_id=33, req_chat_scope="/app/mp-chat")
         code2, resp2, _ = handler.responses[-1]
-        self.assertEqual(code2, 200)
+        self.assertEqual((code2, resp2["pending_parts"]), (200, []))
         self.assertIn(rel, resp2["written_files"])
-        self.assertEqual(resp2["pending_parts"], [])
         self.assertIn("return 77", (self.root / rel).read_text(encoding="utf-8"))
-
         updated = mgr.load_ledger("P2.6-mp")
         assert updated is not None
         b2 = updated["batches"][1]
@@ -417,77 +414,34 @@ class TestBridgeIngestAndQuarantineRoutes(unittest.TestCase):
 
         mgr = SprintStateLedger(self.paths)
         mgr.register_or_update_sprint(
-            {
-                "sprint_id": "P0-SAFE-CONT",
-                "title": "Continuation Adoption Sprint",
-                "target_projects": ["alpha"],
-                "batches": [
-                    {"id": "B1", "title": "First", "gear": "HIGH", "expected_files": ["alpha/lib/cont1.py"], "prompt": "One"},
-                    {"id": "B2", "title": "Second", "gear": "MED", "expected_files": ["alpha/lib/cont2.py"], "prompt": "Two"},
-                ],
-            },
-            session_id="gemx:10",
-            tab_id=10,
-            chat_scope="/app/chat-seed-10",
+            {"sprint_id": "P0-SAFE-CONT", "title": "Continuation Adoption Sprint", "target_projects": ["alpha"], "batches": [
+                {"id": "B1", "title": "First", "gear": "HIGH", "expected_files": ["alpha/lib/cont1.py"], "prompt": "One"},
+                {"id": "B2", "title": "Second", "gear": "MED", "expected_files": ["alpha/lib/cont2.py"], "prompt": "Two"},
+            ]},
+            session_id="gemx:10", tab_id=10, chat_scope="/app/chat-seed-10",
         )
-
         handler = _FakeIngestHandler(self.paths)
-        cont_payload = (
-            '[SPRINT_UPDATE]\n{"op":"append","batches":[{"id":"B3","title":"Third",'
-            '"gear":"MED","expected_files":["alpha/lib/cont3.py"],"prompt":"Three"}]}\n[/SPRINT_UPDATE]\n'
-            "[FILE:alpha/lib/cont1.py]\ndef cont_one() -> int:\n    return 101\n[/FILE:alpha/lib/cont1.py]"
-        )
-        BridgeIngestAndQuarantineRoutes.handle_post_route(
-            handler,
-            "/ingest",
-            {"raw_text": cont_payload, "sprint_id": "P0-SAFE-CONT"},
-            "https://gemini.google.com",
-            req_session_id="gemx:44",
-            req_tab_id=44,
-            req_chat_scope="/u/1/app/chat-cont-44",
-        )
+        cont_payload = '[SPRINT_UPDATE]\n{"op":"append","batches":[{"id":"B3","title":"Third","gear":"MED","expected_files":["alpha/lib/cont3.py"],"prompt":"Three"}]}\n[/SPRINT_UPDATE]\n[FILE:alpha/lib/cont1.py]\ndef cont_one() -> int:\n    return 101\n[/FILE:alpha/lib/cont1.py]'
+        BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": cont_payload, "sprint_id": "P0-SAFE-CONT"}, "https://gemini.google.com", req_session_id="gemx:44", req_tab_id=44, req_chat_scope="/u/1/app/chat-cont-44")
         self.assertEqual(handler.responses[-1][0], 200)
         led_b1 = mgr.load_ledger("P0-SAFE-CONT")
         assert led_b1 is not None
-        self.assertEqual(led_b1["chat_scope"], "/u/1/app/chat-cont-44")
-        self.assertEqual(led_b1["tab_id"], 44)
-        self.assertEqual(led_b1["session_id"], "gemx:44")
+        self.assertEqual((led_b1["chat_scope"], led_b1["tab_id"], led_b1["session_id"]), ("/u/1/app/chat-cont-44", 44, "gemx:44"))
         self.assertEqual([b["id"] for b in led_b1["batches"]], ["B1", "B2", "B3"])
         self.assertTrue(any(w.get("rel_path") == "alpha/lib/cont1.py" for w in led_b1["batches"][0]["external_writes"]))
 
-        # Rotate again via quarantine + /apply-quarantine on Batch B2
         mgr.record_batch_test_result("P0-SAFE-CONT", passed=True)
-        BridgeIngestAndQuarantineRoutes.handle_post_route(
-            handler,
-            "/ingest",
-            {"raw_text": "[FILE:alpha/lib/cont2.py]\ndef broken(:\n[/FILE:alpha/lib/cont2.py]", "sprint_id": "P0-SAFE-CONT"},
-            "https://gemini.google.com",
-            req_session_id="gemx:66",
-            req_tab_id=66,
-            req_chat_scope="/u/1/app/chat-cont-66",
-        )
+        BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/ingest", {"raw_text": "[FILE:alpha/lib/cont2.py]\ndef broken(:\n[/FILE:alpha/lib/cont2.py]", "sprint_id": "P0-SAFE-CONT"}, "https://gemini.google.com", req_session_id="gemx:66", req_tab_id=66, req_chat_scope="/u/1/app/chat-cont-66")
         self.assertEqual(handler.responses[-1][0], 400)
         q_file = self.paths.todo_engine_data_dir / ".quarantine" / "gemx_66" / "files" / "alpha" / "lib" / "cont2.py"
         q_file.write_text("def cont_two() -> int:\n    return 202\n", encoding="utf-8")
         (self.paths.todo_engine_data_dir / ".quarantine" / "gemx_66" / "ERRORS.txt").unlink(missing_ok=True)
-
-        BridgeIngestAndQuarantineRoutes.handle_post_route(
-            handler,
-            "/apply-quarantine",
-            {"sprint_id": "P0-SAFE-CONT"},
-            "https://gemini.google.com",
-            req_session_id="gemx:66",
-            req_tab_id=66,
-            req_chat_scope="/u/1/app/chat-cont-66",
-        )
+        BridgeIngestAndQuarantineRoutes.handle_post_route(handler, "/apply-quarantine", {"sprint_id": "P0-SAFE-CONT"}, "https://gemini.google.com", req_session_id="gemx:66", req_tab_id=66, req_chat_scope="/u/1/app/chat-cont-66")
         self.assertEqual(handler.responses[-1][0], 200)
         led_b2 = mgr.load_ledger("P0-SAFE-CONT")
         assert led_b2 is not None
-        self.assertEqual(led_b2["chat_scope"], "/u/1/app/chat-cont-66")
-        self.assertEqual(led_b2["tab_id"], 66)
-        self.assertEqual(led_b2["session_id"], "gemx:66")
-        idx_after = mgr.load_active_index()
-        self.assertEqual(idx_after["chat_scopes"]["/u/1/app/chat-cont-66"]["sprint_id"], "P0-SAFE-CONT")
+        self.assertEqual((led_b2["chat_scope"], led_b2["tab_id"], led_b2["session_id"]), ("/u/1/app/chat-cont-66", 66, "gemx:66"))
+        self.assertEqual(mgr.load_active_index()["chat_scopes"]["/u/1/app/chat-cont-66"]["sprint_id"], "P0-SAFE-CONT")
 
     def test_execute_ingest_auto_format_and_md_lead(self) -> None:
         """Verifies optional auto_format on /ingest, Seatbelt skip, and >100c MD quarantine."""

@@ -10,17 +10,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from mxy.tasks.CaptureParser import CaptureParser
 from mxy.tasks.PatchFormatRegistry import PatchFormatRegistry
 from mxy.tasks.WorkspacePaths import WorkspacePaths
+from .QuarantineBatchLedger import QuarantineBatchLedger
 
 
 class QuarantineShardInspector:
     """Inspects, syncs, and validates unpacked Mode B quarantine shards on disk."""
 
     BLOCK_SUBDIR_NAMES = (
-        "patch_blocks",
-        "json_blocks",
-        "attach_blocks",
-        "sprint_blocks",
-        "sprint_update_blocks",
+        "patch_blocks", "json_blocks", "mem_blocks", "attach_blocks", "sprint_blocks",
+        "sprint_update_blocks"
     )
 
     @classmethod
@@ -39,25 +37,18 @@ class QuarantineShardInspector:
 
     @classmethod
     def render_errors_report(
-        cls,
-        paths: WorkspacePaths,
-        source_label: str,
-        errors: Sequence[Dict[str, Any]],
-        staged_files: Sequence[Tuple[str, bool]],
+        cls, paths: WorkspacePaths, source_label: str, errors: Sequence[Dict[str, Any]],
+        staged_files: Sequence[Tuple[str, bool]]
     ) -> str:
         """Render Emacs compilation-mode friendly ERRORS.txt report."""
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         q_rel = paths.format_rel(paths.quarantine_dir)
         lines: List[str] = [
-            "# METACLAW QUARANTINE VALIDATION REPORT",
-            f"# Source    : {source_label}",
-            f"# Generated : {stamp}",
-            f"# Directory : {q_rel}/",
-            "# Workflow  :",
+            "# METACLAW QUARANTINE VALIDATION REPORT", f"# Source    : {source_label}",
+            f"# Generated : {stamp}", f"# Directory : {q_rel}/", "# Workflow  :",
             f"#   1. Edit broken file(s) listed below under {q_rel}/files/ (or raw_capture.txt).",
             "#   2. Dry-run validate all files : hodo --quarantine-check",
-            "#   3. Promote to live workspace  : hodo -Q   (or 'hodo -Q --test')",
-            "",
+            "#   3. Promote to live workspace  : hodo -Q   (or 'hodo -Q --test')", ""
         ]
         if errors:
             lines.append(f"=== {len(errors)} VALIDATION ERROR(S) ===")
@@ -79,39 +70,32 @@ class QuarantineShardInspector:
 
     @classmethod
     def write_manifest_file(
-        cls,
-        mgr: Any,
-        q_dir: Path,
-        source_label: str,
-        staged_summary: Sequence[Tuple[str, bool]],
-        block_counts: Mapping[str, int],
-        errors: Sequence[Dict[str, Any]],
+        cls, mgr: Any, q_dir: Path, source_label: str, staged_summary: Sequence[Tuple[str, bool]],
+        block_counts: Mapping[str, int], errors: Sequence[Dict[str, Any]],
         patch_origins: Optional[Sequence[str]] = None,
-        prior_manifest: Optional[Dict[str, Any]] = None,
-        rotated_prev_rel: Optional[str] = None,
-        min_mtime: Optional[float] = None,
+        prior_manifest: Optional[Dict[str, Any]] = None, rotated_prev_rel: Optional[str] = None,
+        min_mtime: Optional[float] = None, batch_meta: Optional[Mapping[str, Any]] = None
     ) -> None:
         """Write manifest.json atomically and update LATEST quarantine shard pointer."""
         prior = prior_manifest if isinstance(prior_manifest, dict) else {}
-        created_at = str(
-            prior.get("created_at") or datetime.datetime.now().isoformat(timespec="seconds")
-        )
+        now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+        created_at = str(prior.get("created_at") or now_iso)
         domain_proj = str(prior.get("domain_project") or mgr.paths.domain_project)
         eff_rotated = rotated_prev_rel if rotated_prev_rel is not None else prior.get("rotated_prev")
-        if patch_origins is not None:
-            eff_origins = sorted({str(p).strip() for p in patch_origins if str(p).strip()})
-        else:
-            raw_prior = prior.get("patch_origins")
-            eff_origins = (
-                sorted({str(p).strip() for p in raw_prior if str(p).strip()})
-                if isinstance(raw_prior, list)
-                else []
-            )
-
+        raw_orig = patch_origins if patch_origins is not None else prior.get("patch_origins")
+        eff_origins = (
+            sorted({str(p).strip() for p in raw_orig if str(p).strip()})
+            if isinstance(raw_orig, (list, tuple, set))
+            else []
+        )
+        eff_prior = {**prior, **(dict(batch_meta) if isinstance(batch_meta, Mapping) else {})}
+        meta = QuarantineBatchLedger.buildManifestMeta(
+            staged_summary=staged_summary, scope_id=mgr.scope_id, prior_manifest=eff_prior
+        )
         manifest = {
             "schema_version": 1,
             "created_at": created_at,
-            "updated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "updated_at": now_iso,
             "source_label": source_label,
             "scope_id": mgr.scope_id,
             "domain_project": domain_proj,
@@ -126,6 +110,7 @@ class QuarantineShardInspector:
             "sprint_update_block_count": int(block_counts.get("sprint_update", 0)),
             "rotated_prev": eff_rotated,
             "errors": list(errors),
+            **meta,
         }
         manifest_p = q_dir / mgr.MANIFEST_FILENAME
         tmp_p = q_dir / f".{mgr.MANIFEST_FILENAME}.tmp"
@@ -138,6 +123,8 @@ class QuarantineShardInspector:
             except OSError:
                 pass
         mgr._record_latest_scope_for_qdir(q_dir)
+        base_paths = getattr(mgr, "_base_paths", None) or mgr.paths
+        QuarantineBatchLedger.recordBatchHistory(base_paths, manifest)
 
     @classmethod
     def should_reparse_raw_capture(cls, mgr: Any, q_dir: Path, manifest_p: Path) -> bool:
@@ -175,8 +162,12 @@ class QuarantineShardInspector:
         for sub_name in cls.BLOCK_SUBDIR_NAMES:
             sub_dir = q_dir / sub_name
             if sub_dir.is_dir():
-                for jf in sub_dir.glob("*.json"):
-                    if jf.is_file() and not mgr.is_editor_temp_file(jf.name):
+                for jf in sub_dir.iterdir():
+                    if (
+                        jf.is_file()
+                        and jf.suffix in (".json", ".jsonl")
+                        and not mgr.is_editor_temp_file(jf.name)
+                    ):
                         try:
                             artifact_mtimes.append(jf.stat().st_mtime)
                         except OSError:
@@ -195,18 +186,18 @@ class QuarantineShardInspector:
     def _sync_channels_file(paths: WorkspacePaths, blocks: Dict[str, Any]) -> None:
         """Write or remove channels.json during in-place raw_capture.txt re-sync."""
         part_serialized = [
-            {
-                "rel_path": paths.format_rel(tp),
-                "part_idx": p_idx,
-                "part_total": p_tot,
-                "content": chunk,
-            }
+            {"rel_path": paths.format_rel(tp), "part_idx": p_idx, "part_total": p_tot, "content": chunk}
             for _raw_r, tp, p_idx, p_tot, chunk in (blocks.get("FILE_PART") or [])
+        ]
+        append_serialized = [
+            {"rel_path": paths.format_rel(tp), "content": body}
+            for _raw_r, tp, body in (blocks.get("APPEND") or [])
         ]
         channels_payload = {
             "TODO": list(blocks.get("TODO") or []),
             "REM": list(blocks.get("REM") or []),
             "ADD": list(blocks.get("ADD") or []),
+            "APPEND": append_serialized,
             "FILE_PART": part_serialized,
         }
         chan_path = paths.quarantine_channels_path
@@ -265,6 +256,9 @@ class QuarantineShardInspector:
         mgr._replace_block_subdir_files(mgr.PATCH_BLOCKS_DIRNAME, "patch", patch_records)
         mgr._replace_block_subdir_files(
             mgr.JSON_BLOCKS_DIRNAME, "json", parse_result.get("raw_json_blocks") or []
+        )
+        mgr._replace_block_subdir_files(
+            "mem_blocks", "mem", parse_result.get("raw_mem_blocks") or [], ext="jsonl"
         )
         mgr._replace_block_subdir_files(
             mgr.ATTACH_BLOCKS_DIRNAME, "attach", parse_result.get("raw_attach_blocks") or []
@@ -466,7 +460,7 @@ class QuarantineShardInspector:
         errors: List[Dict[str, Any]],
         validated_blocks: Dict[str, Any],
     ) -> Dict[str, int]:
-        """Validate json_blocks, rfq_blocks, attach_blocks, sprint_blocks, and sprint_update_blocks."""
+        """Validate json_blocks, rfq_blocks, mem_blocks, and directive subdirs."""
         counts = {"json": 0, "attach": 0, "sprint": 0, "sprint_update": 0}
         for jb_sub, chan_lbl in ((mgr.JSON_BLOCKS_DIRNAME, "JSON"), ("rfq_blocks", "RFQ")):
             jb_dir = q_dir / jb_sub
@@ -490,6 +484,27 @@ class QuarantineShardInspector:
                     serialized_j = json.dumps(parsed_j, indent=2, ensure_ascii=False)
                     validated_blocks["JSON"].append(serialized_j)
                     validated_blocks["RFQ"].append(serialized_j)
+
+        mem_dir = q_dir / "mem_blocks"
+        if mem_dir.is_dir():
+            from mxy.tasks.MemDirectiveApplier import MemDirectiveApplier
+
+            for m_file in sorted(mem_dir.iterdir()):
+                if not m_file.is_file() or m_file.suffix not in (".jsonl", ".json") or mgr.is_editor_temp_file(m_file.name):
+                    continue
+                raw_m = m_file.read_text(encoding="utf-8-sig", errors="replace").strip()
+                if not raw_m:
+                    continue
+                recs, m_err = MemDirectiveApplier.validate_mem_directive(mgr.validator, raw_m)
+                if m_err is not None or recs is None:
+                    errors.append({
+                        "channel": "MEM", "rel_path": f"mem_blocks/{m_file.name}",
+                        "line": CaptureParser.extract_error_line(m_err or ""),
+                        "jump_path": mgr.paths.format_rel(m_file),
+                        "message": m_err or "Invalid [MEM] directive.",
+                    })
+                else:
+                    validated_blocks["MEM"].append(recs)
 
         directive_specs = (
             (mgr.ATTACH_BLOCKS_DIRNAME, "ATTACH", "attach", parser.validate_attach_directive, "Invalid [ATTACH] directive."),
@@ -522,7 +537,7 @@ class QuarantineShardInspector:
     def _validate_channels_json(
         mgr: Any, errors: List[Dict[str, Any]], validated_blocks: Dict[str, Any]
     ) -> None:
-        """Validate channels.json (TODO, REM, ADD, and FILE_PART entries) when present."""
+        """Validate channels.json (TODO, REM, ADD, APPEND, and FILE_PART) when present."""
         chan_path = mgr.paths.quarantine_channels_path
         if not chan_path.is_file():
             return
@@ -538,6 +553,16 @@ class QuarantineShardInspector:
                 if not isinstance(val, list):
                     raise ValueError(f"channels.json '{tag_name}' must be a list.")
                 validated_blocks[tag_name] = [str(x).strip() for x in val if str(x).strip()]
+            for a_item in c_obj.get("APPEND") or []:
+                if not isinstance(a_item, dict):
+                    raise ValueError("channels.json APPEND items must be objects.")
+                rel_a = str(a_item.get("rel_path") or "").strip()
+                tp_a, a_err = mgr.paths.resolve_safe_file_target(rel_a)
+                if a_err is not None or tp_a is None:
+                    raise ValueError(a_err or f"Unsafe APPEND path: {rel_a}")
+                validated_blocks["APPEND"].append(
+                    (mgr.paths.format_rel(tp_a), tp_a, str(a_item.get("content") or ""))
+                )
             for p_item in c_obj.get("FILE_PART") or []:
                 if not isinstance(p_item, dict):
                     raise ValueError("channels.json FILE_PART items must be objects.")
@@ -654,7 +679,7 @@ class QuarantineShardInspector:
             cls._load_manifest_and_sync_state(mgr, q_dir, parser)
         )
         validated_blocks: Dict[str, Any] = {
-            "TODO": [], "REM": [], "ADD": [], "RFQ": [], "JSON": [],
+            "TODO": [], "REM": [], "ADD": [], "MEM": [], "APPEND": [], "RFQ": [], "JSON": [],
             "FILE": [], "FILE_PART": [], "PATCH": [], "PROBE": [],
             "ATTACH": [], "SPRINT": [], "SPRINT_UPDATE": [],
         }
@@ -696,11 +721,14 @@ class QuarantineShardInspector:
             except OSError:
                 eff_min_mtime = None
 
+        meta = QuarantineBatchLedger.buildManifestMeta(
+            staged_summary=staged_summary, scope_id=mgr.scope_id, prior_manifest=prior_manifest
+        )
         cls.write_manifest_file(
             mgr=mgr, q_dir=q_dir, source_label=source_label, staged_summary=staged_summary,
             block_counts={"patch": patch_block_count, **dir_counts}, errors=errors,
             patch_origins=sorted(eff_origins_set), prior_manifest=prior_manifest,
-            min_mtime=eff_min_mtime,
+            min_mtime=eff_min_mtime, batch_meta=meta,
         )
         all_tracked = {r for r, _ in staged_summary} | set(validated_files_by_rel.keys())
         return {
@@ -709,5 +737,8 @@ class QuarantineShardInspector:
             "errors_path": mgr.paths.format_rel(mgr.paths.quarantine_errors_path),
             "blocks": validated_blocks, "file_count": len(all_tracked),
             "patch_block_count": patch_block_count, "patch_origins": sorted(eff_origins_set),
-            "source_label": source_label,
+            "source_label": source_label, "quarantine_id": meta["quarantine_id"],
+            "status": meta["status"], "turn_index": meta["turn_index"],
+            "capture_hash": meta["capture_hash"], "staged_files": meta["staged_files"],
+            "broken_files": meta["broken_files"],
         }

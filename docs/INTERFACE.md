@@ -1,6 +1,6 @@
 # tasks Project Interface Index
 
-Auto-generated on 2026-12-28 17:12:19. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-29 20:26:56. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -203,14 +203,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - handle_get_route(cls, handler: Any, route: str, query_params: Optional[Mapping[str, Sequence[str]]] = None, origin: str = '') -> bool - Dispatch GET /email-accounts on HodoBridgeHandler.
   - handle_post_route(cls, handler: Any, route: str, body: Mapping[str, Any], origin: str = '', req_session_id: Any = None, req_tab_id: Any = None, req_chat_scope: Any = None) -> bool - Dispatch POST /email-read and POST /email-draft on HodoBridgeHandler.
 
-### tasks/lib/python/mxy/tasks/BridgeIngestAndQuarantineRoutes.py (728 lines, 49,390 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeIngestAndQuarantineRoutes.py))
+### tasks/lib/python/mxy/tasks/BridgeIngestAndQuarantineRoutes.py (741 lines, 52,594 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeIngestAndQuarantineRoutes.py))
 
 - Summary: HTTP route collaborator for Mode B /ingest, /apply-quarantine, & quarantine overlays.
 - WMC Imports: mxy.tasks.AddendumNumberer (AddendumNumberer), mxy.tasks.AtomicFileStager (AtomicFileStager), mxy.tasks.BridgePostApplyFinalizer (BridgePostApplyFinalizer), mxy.tasks.BridgeSecurityGateInspector (BridgeSecurityGateInspector), mxy.tasks.CaptureParser (CaptureParser), mxy.tasks.CodeValidator (CodeValidator), mxy.tasks.FileAttributionLedger (FileAttributionLedger), mxy.tasks.InterfaceGenerator (InterfaceGenerator), mxy.tasks.LedgerApplier (LedgerApplier), mxy.tasks.QuarantineManager (QuarantineManager), mxy.tasks.SprintStateLedger (SprintStateLedger), mxy.tasks.TodoDagScheduler (TodoDagScheduler), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.BridgeConcurrencyCoordinator (BridgeConcurrencyCoordinator), mxy.tasks.EmacsClientLauncher (EmacsClientLauncher), mxy.tasks.DaemonLogRotator (DaemonLogRotator)
 - Class BridgeIngestAndQuarantineRoutes - Serves /ingest and /apply-quarantine with FIFO serialization and write gates.
   - evaluate_ingest_write_gates(cls, paths: WorkspacePaths, blocks: Dict[str, Any], resolved_patch_files: Sequence[Tuple[str, Path, str]], eff_sess: Optional[str], base_hashes: Optional[Dict[str, str]], symbol_base_hashes: Optional[Dict[str, str]], force_overwrite: bool, allow_high_risk: bool, authorized_control_plane_files: Optional[Iterable[str]], is_verbose: bool, bridge_cls: Any = None, sprint_id: Optional[str] = None, chat_scope: Optional[str] = None) -> Optional[Tuple[int, Dict[str, Any]]] - Delegate pre-write compaction, hash-conflict, and high-risk gates.
-  - execute_ingest(cls, paths: WorkspacePaths, raw_text: str, source_label: str = 'chatx-bridge', base_hashes: Optional[Dict[str, str]] = None, force_overwrite: bool = False, allow_high_risk: bool = False, authorized_control_plane_files: Optional[Iterable[str]] = None, merge_quarantine: bool = False, sync_common_targets: Optional[Sequence[str]] = None, run_tests: bool = False, stage_drafts: bool = False, verbose: Optional[bool] = None, origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None, origin_chat_scope: Optional[str] = None, symbol_base_hashes: Optional[Dict[str, str]] = None, sprint_id: Optional[str] = None, batch_id: Optional[str] = None, auto_format: bool = False, bridge_cls: Any = None, turn_number: Optional[Any] = None) -> Tuple[int, Dict[str, Any]] - Coordinate per-project WRITE locks, enforce gates, and apply Mode B.
-  - execute_apply_quarantine(cls, paths: WorkspacePaths, source_label: str = 'gemx-quarantine', base_hashes: Optional[Dict[str, str]] = None, force_overwrite: bool = False, allow_high_risk: bool = False, authorized_control_plane_files: Optional[Iterable[str]] = None, sync_common_targets: Optional[Sequence[str]] = None, run_tests: bool = False, stage_drafts: bool = False, verbose: Optional[bool] = None, origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None, origin_chat_scope: Optional[str] = None, sprint_id: Optional[str] = None, batch_id: Optional[str] = None, bridge_cls: Any = None, turn_number: Optional[Any] = None) -> Tuple[int, Dict[str, Any]] - Coordinate per-project WRITE locks, validate quarantine shard, and promote.
+  - execute_ingest(cls, paths: WorkspacePaths, raw_text: str, source_label: str = 'chatx-bridge', base_hashes: Optional[Dict[str, str]] = None, force_overwrite: bool = False, allow_high_risk: bool = False, authorized_control_plane_files: Optional[Iterable[str]] = None, merge_quarantine: Optional[bool] = None, sync_common_targets: Optional[Sequence[str]] = None, run_tests: bool = False, stage_drafts: bool = False, verbose: Optional[bool] = None, origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None, origin_chat_scope: Optional[str] = None, symbol_base_hashes: Optional[Dict[str, str]] = None, sprint_id: Optional[str] = None, batch_id: Optional[str] = None, auto_format: bool = False, bridge_cls: Any = None, turn_number: Optional[Any] = None, quarantine_id: Optional[str] = None) -> Tuple[int, Dict[str, Any]] - Coordinate per-project WRITE locks, enforce gates, and apply Mode B.
+  - execute_apply_quarantine(cls, paths: WorkspacePaths, source_label: str = 'gemx-quarantine', base_hashes: Optional[Dict[str, str]] = None, force_overwrite: bool = False, allow_high_risk: bool = False, authorized_control_plane_files: Optional[Iterable[str]] = None, sync_common_targets: Optional[Sequence[str]] = None, run_tests: bool = False, stage_drafts: bool = False, verbose: Optional[bool] = None, origin_session_id: Optional[str] = None, origin_tab_id: Optional[Any] = None, origin_chat_scope: Optional[str] = None, sprint_id: Optional[str] = None, batch_id: Optional[str] = None, bridge_cls: Any = None, turn_number: Optional[Any] = None, quarantine_id: Optional[str] = None) -> Tuple[int, Dict[str, Any]] - Coordinate per-project WRITE locks, validate quarantine shard, and promote.
   - execute_open_in_emacs(cls, paths: WorkspacePaths, body: Dict[str, Any], popen_fn: Optional[Callable[..., Any]] = None, which_fn: Optional[Callable[[str], Optional[str]]] = None) -> Tuple[int, Dict[str, Any]] - Validate target containment inside PROJECTS_ROOT and spawn non-blocking emacsclient.
   - handle_post_route(cls, handler: Any, route: str, body: Dict[str, Any], origin: str, req_session_id: Any = None, req_tab_id: Any = None, req_chat_scope: Any = None) -> bool - Dispatch POST /ingest, /apply-quarantine, and /open-in-emacs HTTP routes.
 
@@ -398,7 +398,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - execute_release_leases_request(cls, paths: WorkspacePaths, body: Dict[str, Any], bridge_cls: Any = None) -> Tuple[int, Dict[str, Any]] - Delegate /release-leases execution to BridgeSessionAndLeaseRoutes.
   - handle_post_route(cls, handler: Any, route: str, body: Dict[str, Any], origin: str, req_session_id: Any = None, req_tab_id: Any = None, req_chat_scope: Any = None) -> bool - Dispatch POST sprint-ledger, reconcile, launch-claim, complete, corpus-hook, & leases.
 
-### tasks/lib/python/mxy/tasks/BridgeStatusSnapshotBuilder.py (502 lines, 21,087 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeStatusSnapshotBuilder.py))
+### tasks/lib/python/mxy/tasks/BridgeStatusSnapshotBuilder.py (507 lines, 21,409 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeStatusSnapshotBuilder.py))
 
 - Summary: Uncached GET /status snapshot, live overlay, steer, & quota status builder.
 - Class BridgeStatusSnapshotBuilder - Assembles GET /status snapshots, live overlays, steer summaries, & quota state.
@@ -1014,6 +1014,21 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - stage_env_filter(self, changed_files: Optional[Sequence[str | Path]], target_projects: Sequence[str], tmp_dir: Path, env: Dict[str, str]) -> str - Resolve test impact and write tmp_dir/wmc_only_tests.json into env when incremental.
   - get_project_tests(self, proj: str) -> List[Dict[str, Any]] - Return cached Test*.py and Test*.js descriptors for proj.
 
+### tasks/lib/python/mxy/tasks/IngestReceiptAuditor.py (640 lines, 25,547 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestIngestReceiptAuditor.py))
+
+- Summary: Four-bucket ingest receipt accounting, audit logs, and pending guard.
+- Class IngestReceiptAuditor - Computes 4-bucket ingest receipts, audit logs, and pending-quarantine guards.
+  - parseMergeOptions(cls, body: Mapping[str, Any]) -> Tuple[Optional[bool], Optional[str]] - Parse tri-state merge_quarantine (True/False/None) and quarantine_id.
+  - snapshotPreState(cls, paths: WorkspacePaths, blocks: Optional[Mapping[str, Any]] = None, targets: Optional[Mapping[str, Path]] = None, quarantine_dir: Optional[Path] = None, raw_text: Optional[str] = None) -> Dict[str, Dict[str, Any]] - Capture pre-write SHA-256 and line counts for candidate target paths.
+  - buildPendingStatus(cls, paths: WorkspacePaths, *, scope_id: Optional[str] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None) -> Optional[Dict[str, Any]] - Return compact active pending_quarantine metadata for status or guards.
+  - evaluatePendingGuard(cls, paths: WorkspacePaths, *, merge_quarantine: Optional[bool] = None, quarantine_id: Optional[str] = None, scope_id: Optional[str] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None) -> Dict[str, Any] - Evaluate tri-state merge_quarantine guard against active pending shards.
+  - buildReceipts(cls, paths: WorkspacePaths, *, pre_state: Mapping[str, Mapping[str, Any]], counts: Mapping[str, Any], written_rels: Sequence[str], direct_blocks: Optional[Mapping[str, Any]] = None, raw_text: Optional[str] = None, promoted_from_quarantine: bool = False, quarantine_id: Optional[str] = None, targets: Optional[Mapping[str, Path]] = None, sprint_updates: Optional[Sequence[Any]] = None) -> Dict[str, Any] - Compute disjoint 4-bucket ingest receipts and per-artifact op_receipts.
+  - emitStartLog(cls, *, request_id: Any, chat_scope: Optional[str] = None, chat_id: Optional[str] = None, turn: Optional[Any] = None, merge_quarantine: Optional[bool] = None, quarantine_id: Optional[str] = None, emit_fn: Optional[Callable[[str], None]] = None) -> str - Emit single-line INGEST_START bridge audit log.
+  - emitCommitLogs(cls, *, request_id: Any, receipts: Mapping[str, Any], quarantine_id: Optional[str] = None, emit_fn: Optional[Callable[[str], None]] = None) -> List[str] - Emit one INGEST_OP per artifact and a closing INGEST_COMMIT summary.
+  - emitQuarantineLog(cls, *, request_id: Any, quarantine_info: Mapping[str, Any], chat_scope: Optional[str] = None, chat_id: Optional[str] = None, turn: Optional[Any] = None, emit_fn: Optional[Callable[[str], None]] = None) -> str - Emit single-line INGEST_QUARANTINE summary log on validation failure.
+  - attachReceiptsAndAudit(cls, paths: WorkspacePaths, payload: Dict[str, Any], *, request_id: Any, pre_state: Mapping[str, Mapping[str, Any]], counts: Mapping[str, Any], written_rels: Sequence[str], direct_blocks: Optional[Mapping[str, Any]] = None, raw_text: Optional[str] = None, promoted_from_quarantine: bool = False, quarantine_id: Optional[str] = None, targets: Optional[Mapping[str, Path]] = None, sprint_updates: Optional[Sequence[Any]] = None, pending_guard: Optional[Mapping[str, Any]] = None, emit_fn: Optional[Callable[[str], None]] = None) -> Dict[str, Any] - Attach 4-bucket receipts, pending warnings, and emit INGEST_OP/COMMIT logs.
+  - enrichQuarantineResponse(cls, resp: Dict[str, Any], quarantine_info: Mapping[str, Any], *, request_id: Any, chat_scope: Optional[str] = None, turn: Optional[Any] = None, emit_fn: Optional[Callable[[str], None]] = None) -> Dict[str, Any] - Stamp quarantine_id + staged_files onto failure response and log.
+
 ### tasks/lib/python/mxy/tasks/IngestRepairMerger.py (744 lines, 38,322 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestIngestRepairMerger.py))
 
 - Summary: Quarantine PATCH hunk merger, >12 KB new-file repair converter, & claim sync.
@@ -1552,7 +1567,24 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - run_js_suite(cls, proj: str, proj_root: Path, log_parts: List[str], emit_live: bool = True, max_concurrency: Optional[int] = None, base_env: Optional[Mapping[str, str]] = None, only_test_files: Optional[Sequence[Union[str, Path]]] = None, verbose: Optional[bool] = None, keyword: Optional[str] = None, sort_classes: bool = False) -> bool - Run project Node.js test suite across parallel LPT shards with cached timings.
   - run_py_shard_worker_cli(cls, argv: Optional[Sequence[str]] = None) -> int - Execute a Python shard worker subprocess via StreamTestResult.
 
-### tasks/lib/python/mxy/tasks/QuarantineManager.py (1162 lines, 49,554 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestQuarantineManager.py) | Frozen Monolith: 0 net growth (ratchet <= 1225L))
+### tasks/lib/python/mxy/tasks/QuarantineBatchLedger.py (493 lines, 20,151 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestQuarantineBatchLedger.py))
+
+- Summary: Turn-scoped quarantine batch IDs, manifest lifecycle, and pending lookups.
+- Class QuarantineBatchLedger - Manages turn-scoped quarantine_id minting, lifecycle state, and lookups.
+  - utcNowIso(cls) -> str - Return current UTC timestamp formatted as YYYY-MM-DDTHH:MM:SSZ.
+  - computeCaptureHash(cls, raw_text: str) -> str - Return 64-hex SHA-256 digest of LF-normalized UTF-8 capture text.
+  - extractChatId(cls, raw_scope_or_id: Any = None) -> str - Extract lowercase Gemini chat_id from URL, /app/ scope, or bare ID.
+  - normalizeTurnIndex(cls, raw_turn: Any = None) -> int - Normalize an optional turn index into a non-negative integer.
+  - mintBatchId(cls, scope_id: Optional[str] = None, tab_id: Optional[Any] = None, turn_index: Optional[Any] = None, raw_text: str = '', capture_hash: Optional[str] = None) -> str - Mint deterministic turn-scoped ID like gemx_{tab}_t{turn}_{sha6}.
+  - buildManifestMeta(cls, *, raw_text: str = '', staged_summary: Sequence[Tuple[str, bool]] = (), scope_id: Optional[str] = None, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None, turn_index: Optional[Any] = None, quarantine_id: Optional[str] = None, status: str = STATUS_PENDING, prior_manifest: Optional[Mapping[str, Any]] = None) -> Dict[str, Any] - Build turn-scoped lifecycle metadata fields for manifest.json.
+  - recordBatchHistory(cls, paths: WorkspacePaths, manifest: Mapping[str, Any]) -> Optional[Path] - Persist batch lifecycle snapshot under .quarantine.prev/.batches/.
+  - supersedeActiveManifest(cls, paths: WorkspacePaths, q_dir: Path, superseded_by: str) -> Optional[Dict[str, Any]] - Mark an existing pending manifest in q_dir superseded before rotation.
+  - markManifestPromoted(cls, paths: WorkspacePaths, q_dir: Path, promoted_files: Sequence[str] = ()) -> Optional[Dict[str, Any]] - Atomically mark active manifest status=promoted and archive record.
+  - loadBatchRecord(cls, paths: WorkspacePaths, quarantine_id: str) -> Optional[Dict[str, Any]] - Load lifecycle metadata for quarantine_id from active shards or history.
+  - findPendingBatch(cls, paths: WorkspacePaths, *, scope_id: Optional[str] = None, quarantine_id: Optional[str] = None, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None) -> Optional[Dict[str, Any]] - Locate an active status=pending quarantine batch matching caller scope.
+  - validateMergeTarget(cls, paths: WorkspacePaths, *, quarantine_id: Optional[str] = None, scope_id: Optional[str] = None, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]] - Validate explicit or inferred merge target, rejecting stale batch IDs.
+
+### tasks/lib/python/mxy/tasks/QuarantineManager.py (1091 lines, 49,562 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestQuarantineManager.py) | Frozen Monolith: 0 net growth (ratchet <= 1225L))
 
 - Summary: Unpacks failed Mode B captures into tasks/data/.quarantine/ for repair, overlay, & promotion.
 - WMC Imports: mxy.tasks.CaptureParser (CaptureParser), mxy.tasks.CodeValidator (CodeValidator), mxy.tasks.LedgerApplier (LedgerApplier), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.QuarantineShardInspector (QuarantineShardInspector)
@@ -1560,19 +1592,19 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - __init__(self, paths: WorkspacePaths, validator: Optional[CodeValidator] = None, applier: Optional[LedgerApplier] = None, scope_id: Optional[str] = None) -> None - Bind workspace paths, validator, ledger applier, and optional shard scope_id.
   - paths(self) -> WorkspacePaths - Resolve active WorkspacePaths shard using explicit scope_id or LATEST fallback.
   - is_editor_temp_file(filename: str) -> bool - Return True if filename is an Emacs/Vim/macOS backup, swap, or lock artifact.
-  - save_quarantine(self, raw_text: str, parse_result: Dict[str, Any], source_label: str = 'capture', extra_error: Optional[str] = None) -> Dict[str, Any] - Materialize a failed capture block into tasks/data/.quarantine/.
+  - save_quarantine(self, raw_text: str, parse_result: Dict[str, Any], source_label: str = 'capture', extra_error: Optional[str] = None, *, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None, turn_index: Optional[Any] = None, quarantine_id: Optional[str] = None) -> Dict[str, Any] - Materialize a failed capture block into tasks/data/.quarantine/.
   - overlay_quarantine_files(self, raw_text: str, parse_result: Optional[Dict[str, Any]] = None, source_label: str = 'sprint-repair') -> Dict[str, Any] - Overlay partial syntax-repair [FILE] or [PATCH] blocks onto .quarantine/ and re-validate.
   - inspect_and_validate_quarantine(self) -> Dict[str, Any] - Re-validate every file, patch block, and channel in tasks/data/.quarantine/.
   - apply_quarantine(self, targets: Dict[str, Path], state: Dict[str, Any], source_label: Optional[str] = None) -> Tuple[bool, Dict[str, Any]] - Validate all quarantined files/patches/channels and promote them if 100% clean.
 
-### tasks/lib/python/mxy/tasks/QuarantineShardInspector.py (713 lines, 31,842 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestQuarantineShardInspector.py))
+### tasks/lib/python/mxy/tasks/QuarantineShardInspector.py (744 lines, 34,603 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestQuarantineShardInspector.py))
 
 - Summary: Validator, raw-capture syncer, manifest writer, & ERRORS.txt renderer for quarantine shards.
-- WMC Imports: mxy.tasks.CaptureParser (CaptureParser), mxy.tasks.PatchFormatRegistry (PatchFormatRegistry), mxy.tasks.WorkspacePaths (WorkspacePaths)
+- WMC Imports: mxy.tasks.CaptureParser (CaptureParser), mxy.tasks.PatchFormatRegistry (PatchFormatRegistry), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.MemDirectiveApplier (MemDirectiveApplier)
 - Class QuarantineShardInspector - Inspects, syncs, and validates unpacked Mode B quarantine shards on disk.
   - resolve_jump_path(cls, paths: WorkspacePaths, err: Dict[str, Any]) -> str - Return PROJECTS_ROOT-relative jump path into tasks/data/.quarantine/ for ERRORS.txt.
   - render_errors_report(cls, paths: WorkspacePaths, source_label: str, errors: Sequence[Dict[str, Any]], staged_files: Sequence[Tuple[str, bool]]) -> str - Render Emacs compilation-mode friendly ERRORS.txt report.
-  - write_manifest_file(cls, mgr: Any, q_dir: Path, source_label: str, staged_summary: Sequence[Tuple[str, bool]], block_counts: Mapping[str, int], errors: Sequence[Dict[str, Any]], patch_origins: Optional[Sequence[str]] = None, prior_manifest: Optional[Dict[str, Any]] = None, rotated_prev_rel: Optional[str] = None, min_mtime: Optional[float] = None) -> None - Write manifest.json atomically and update LATEST quarantine shard pointer.
+  - write_manifest_file(cls, mgr: Any, q_dir: Path, source_label: str, staged_summary: Sequence[Tuple[str, bool]], block_counts: Mapping[str, int], errors: Sequence[Dict[str, Any]], patch_origins: Optional[Sequence[str]] = None, prior_manifest: Optional[Dict[str, Any]] = None, rotated_prev_rel: Optional[str] = None, min_mtime: Optional[float] = None, batch_meta: Optional[Mapping[str, Any]] = None) -> None - Write manifest.json atomically and update LATEST quarantine shard pointer.
   - should_reparse_raw_capture(cls, mgr: Any, q_dir: Path, manifest_p: Path) -> bool - Return True if raw_capture.txt was edited after manifest.json or unpacked files.
   - sync_unpacked_from_raw_capture(cls, mgr: Any, parser: CaptureParser) -> Tuple[List[Dict[str, Any]], float, List[str]] - Re-parse raw_capture.txt in place without rotating .quarantine to .quarantine.prev.
   - inspect_and_validate(cls, mgr: Any) -> Dict[str, Any] - Re-validate every file, patch block, and channel in active quarantine shard.

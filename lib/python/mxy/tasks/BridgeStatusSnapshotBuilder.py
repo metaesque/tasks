@@ -274,6 +274,7 @@ class BridgeStatusSnapshotBuilder:
         """Build fresh GET /status snapshot from workspace state and queues."""
         from .BridgeComposerQueueService import BridgeComposerQueueService
         from .ExecQueueStore import ExecQueueStore
+        from .IngestReceiptAuditor import IngestReceiptAuditor
         from .SprintQueueScheduler import SprintQueueScheduler
 
         eff_ver = int(active_ver) if active_ver is not None else int(paths.detect_active_version())
@@ -298,6 +299,9 @@ class BridgeStatusSnapshotBuilder:
         )
         drift_verifier = ModelCatalogDriftVerifier(projects_root=paths.projects_root)
         archive_status = ArchiveTurnStatusLookup.lookupStatus(paths, chat_scope=raw_scope)
+        pending_quarantine = IngestReceiptAuditor.buildPendingStatus(
+            paths, scope_id=eff_scope, chat_scope=raw_scope, session_id=raw_sess, tab_id=raw_tab
+        )
         return {
             "ok": True,
             "version": handler.BRIDGE_VERSION,
@@ -317,8 +321,9 @@ class BridgeStatusSnapshotBuilder:
             "lease_version": lease_info["lease_version"],
             "session_broker": broker_info,
             "leases": lease_info,
-            "has_quarantine": paths.has_active_quarantine(eff_scope),
+            "has_quarantine": paths.has_active_quarantine(eff_scope) or bool(pending_quarantine),
             "latest_quarantine_scope": paths.resolve_latest_quarantine_scope(),
+            "pending_quarantine": pending_quarantine,
             "pending_sprint_launch": handler.peek_pending_sprint_launch(paths),
             "sprint_queue": sprint_queue,
             "composer_queue": BridgeComposerQueueService(paths).peek_status_summary(),
