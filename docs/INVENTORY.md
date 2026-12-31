@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 358 (19.86M) | Collapsed Cache Dirs: 4 (364 files)
+Scope: tasks | Listed Files: 358 (20.06M) | Collapsed Cache Dirs: 4 (370 files)
 
 ## tasks (5 files, 16.5K)
 - .gitignore | 1.3K 73L
@@ -30,17 +30,17 @@ Scope: tasks | Listed Files: 358 (19.86M) | Collapsed Cache Dirs: 4 (364 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L | cli; fn:build_parser,main
 - sync_todos.py | 25.9K 627L | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (7 files, 13.76M)
+## tasks/data (7 files, 13.96M)
 - .gitignore | 152B 11L
-- file_attributions.json | 1.21M 29087L
-- index_mtime_cache.json | 1.77M 241L
-- operator_runbook.json | 277.1K 6545L | json:dict(schema_version,updated_at,sprints)
-- OPERATOR_RUNBOOK.md | 187.4K 3284L
+- file_attributions.json | 1.23M 29597L
+- index_mtime_cache.json | 1.78M 241L
+- operator_runbook.json | 281.3K 6647L | json:dict(schema_version,updated_at,sprints)
+- OPERATOR_RUNBOOK.md | 190.1K 3332L
 - RECENT_FEATURES.md | 120.7K 2298L
-- symbol_index.json | 10.20M large
-- [cache/archive] handoffs/ | 6 files, 69.0K (collapsed)
-- [cache/archive] logs/ | 9 files, 20.15M (collapsed)
-- [cache/archive] sprints/ | 346 files, 10.21M (collapsed)
+- symbol_index.json | 10.37M large
+- [cache/archive] handoffs/ | 8 files, 88.1K (collapsed)
+- [cache/archive] logs/ | 10 files, 21.81M (collapsed)
+- [cache/archive] sprints/ | 349 files, 10.29M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
 ## tasks/data/health (1 files, 3.9K)
