@@ -1,5 +1,7 @@
 """Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves."""
 
+"""Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves."""
+
 import argparse
 import json
 from pathlib import Path
@@ -7,6 +9,8 @@ import sys
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from .WorkBacklogSplitter import WorkBacklogSplitter
+from .WorkCardCatalog import WorkCardCatalog
+from .WorkCardLauncher import WorkCardLauncher
 from .WorkCardReconciler import WorkCardReconciler
 from .WorkIndexCompiler import WorkIndexCompiler
 
@@ -35,8 +39,9 @@ class WorkPortfolioCli:
         parser = argparse.ArgumentParser(
             prog="mxy work",
             description=(
-                "Split WORK_BACKLOG.md into active work cards, reconcile "
-                "completed cards, compile WORK_INDEX.md, and solve waves."
+                "Split WORK_BACKLOG.md into active work cards, inspect or add "
+                "cards, reconcile completed cards, compile WORK_INDEX.md, "
+                "solve waves, and launch cards."
             ),
         )
         parser.add_argument(
@@ -49,6 +54,9 @@ class WorkPortfolioCli:
         cls._registerIndexParser(sub)
         cls._registerNextParser(sub)
         cls._registerReconcileParser(sub)
+        cls._registerShowParser(sub)
+        cls._registerAddParser(sub)
+        cls._registerLaunchParser(sub)
         return parser
 
     @classmethod
@@ -206,6 +214,140 @@ class WorkPortfolioCli:
             help="Emit machine-readable JSON output.",
         )
 
+    @classmethod
+    def _registerShowParser(cls, sub: Any) -> None:
+        """Register the show subcommand for full work-card inspection."""
+        p_show = sub.add_parser(
+            "show",
+            help="Inspect full metadata, lock scopes, blockers, and body prose.",
+        )
+        p_show.add_argument("work_id", help="Work card identifier to inspect.")
+        p_show.add_argument(
+            "--work-dir",
+            default=None,
+            help="Explicit work directory override.",
+        )
+        p_show.add_argument(
+            "--json",
+            action="store_true",
+            help="Emit machine-readable JSON output.",
+        )
+
+    @classmethod
+    def _registerAddParser(cls, sub: Any) -> None:
+        """Register the add subcommand for validated active work-card creation."""
+        p_add = sub.add_parser(
+            "add",
+            help="Create a validated active work card and recompile WORK_INDEX.md.",
+        )
+        p_add.add_argument("work_id", help="Work card identifier to create.")
+        p_add.add_argument(
+            "title",
+            nargs="?",
+            default=None,
+            help="Concise work card title (or pass --title).",
+        )
+        p_add.add_argument(
+            "--title",
+            dest="title_opt",
+            default=None,
+            help="Explicit work card title override.",
+        )
+        p_add.add_argument(
+            "--project",
+            "--projects",
+            dest="projects",
+            action="append",
+            default=[],
+            help="Target project slug(s) (repeatable or comma-separated).",
+        )
+        p_add.add_argument(
+            "--priority",
+            default="P2",
+            help="Priority label P0..P4 (default P2).",
+        )
+        p_add.add_argument(
+            "--modality",
+            default="sprint",
+            help="Execution modality (default sprint).",
+        )
+        p_add.add_argument(
+            "--status",
+            default="ready",
+            help="Initial card status (default ready).",
+        )
+        p_add.add_argument(
+            "--after",
+            action="append",
+            default=[],
+            help="Prerequisite work ID(s) (repeatable or comma-separated).",
+        )
+        p_add.add_argument(
+            "--goal",
+            default="",
+            help="Optional one-line Goal bullet for default card body.",
+        )
+        p_add.add_argument(
+            "--body",
+            default="",
+            help="Optional explicit Markdown body text.",
+        )
+        p_add.add_argument(
+            "--overwrite",
+            action="store_true",
+            help="Replace an existing active card with the same ID.",
+        )
+        p_add.add_argument(
+            "--no-index",
+            action="store_true",
+            help="Skip recompiling WORK_INDEX.md after writing the card.",
+        )
+        p_add.add_argument(
+            "--work-dir",
+            default=None,
+            help="Explicit work directory override.",
+        )
+        p_add.add_argument(
+            "--json",
+            action="store_true",
+            help="Emit machine-readable JSON output.",
+        )
+
+    @classmethod
+    def _registerLaunchParser(cls, sub: Any) -> None:
+        """Register the launch subcommand for multi-lane work-card dispatch."""
+        p_launch = sub.add_parser(
+            "launch",
+            help="Launch a work card via sprint, agy, or local_farm.",
+        )
+        p_launch.add_argument("work_id", help="Work card identifier to launch.")
+        p_launch.add_argument(
+            "--via",
+            choices=WorkCardLauncher.VALID_LANES,
+            default="sprint",
+            help="Execution lane: sprint, agy, or local_farm (default sprint).",
+        )
+        p_launch.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Preview MVIP pack or harness command without dispatching.",
+        )
+        p_launch.add_argument(
+            "--bridge-url",
+            default=WorkCardLauncher.DEFAULT_BRIDGE_URL,
+            help="Companion bridge base URL (default http://127.0.0.1:8766).",
+        )
+        p_launch.add_argument(
+            "--work-dir",
+            default=None,
+            help="Explicit work directory override.",
+        )
+        p_launch.add_argument(
+            "--json",
+            action="store_true",
+            help="Emit machine-readable JSON output.",
+        )
+
     @staticmethod
     def _parseExcludeIds(raw_items: Sequence[str]) -> List[str]:
         """Expand repeatable or comma-separated --exclude values."""
@@ -295,9 +437,12 @@ class WorkPortfolioCli:
             lines.append("  (no ready work cards available)")
         for idx, card in enumerate(selected, start=1):
             locks = ",".join(card.get("lock_scopes") or [])
+            modality = str(card.get("modality") or "sprint").strip() or "sprint"
+            rel_path = str(card.get("rel_path") or "").strip()
+            path_part = f" path={rel_path}" if rel_path else ""
             lines.append(
                 f"  {idx}. {card.get('id')} [{card.get('priority')}] "
-                f"locks={locks} | {card.get('title')}"
+                f"[{modality}] locks={locks}{path_part} | {card.get('title')}"
             )
         conflicts = result.get("skipped_lock_conflicts") or []
         if conflicts:
@@ -331,6 +476,21 @@ class WorkPortfolioCli:
             lines.append(f"  unmatched_explicit: {', '.join(unmatched)}")
         return "\n".join(lines)
 
+    @classmethod
+    def formatShowReport(cls, detail: Mapping[str, Any]) -> str:
+        """Format full card inspection report without backticks."""
+        return WorkCardCatalog.formatShowReport(detail)
+
+    @classmethod
+    def formatAddReport(cls, result: Mapping[str, Any]) -> str:
+        """Format concise ASCII receipt for a newly created work card."""
+        return WorkCardCatalog.formatAddReport(result)
+
+    @classmethod
+    def formatLaunchReport(cls, result: Mapping[str, Any]) -> str:
+        """Format concise ASCII receipt or dry-run preview for card launch."""
+        return WorkCardLauncher.formatLaunchReport(result)
+
     def execute(
         self,
         args: argparse.Namespace,
@@ -349,6 +509,12 @@ class WorkPortfolioCli:
                 return self._runNext(args, out)
             if args.subcommand == "reconcile":
                 return self._runReconcile(args, out)
+            if args.subcommand == "show":
+                return self._runShow(args, out)
+            if args.subcommand == "add":
+                return self._runAdd(args, out)
+            if args.subcommand == "launch":
+                return self._runLaunch(args, out)
             print(f"[ERROR] Unknown subcommand: {args.subcommand}", file=err)
             return 2
         except (FileNotFoundError, OSError, ValueError) as exc:
@@ -436,6 +602,70 @@ class WorkPortfolioCli:
         else:
             print(self.formatReconcileReport(res), file=out)
         return 0
+
+    def _runShow(self, args: argparse.Namespace, out: Any) -> int:
+        """Execute show subcommand for a single work card."""
+        catalog = WorkCardCatalog(
+            projects_root=self.projects_root,
+            work_dir=args.work_dir,
+            environ=self._environ,
+        )
+        res = catalog.showCard(args.work_id, work_dir=args.work_dir)
+        if args.json:
+            print(json.dumps(res, indent=2), file=out)
+        else:
+            print(self.formatShowReport(res), file=out)
+        return 0
+
+    def _runAdd(self, args: argparse.Namespace, out: Any) -> int:
+        """Execute add subcommand to mint a validated active work card."""
+        title = args.title_opt if args.title_opt is not None else args.title
+        if not str(title or "").strip():
+            raise ValueError("title is required (positional or --title)")
+        catalog = WorkCardCatalog(
+            projects_root=self.projects_root,
+            work_dir=args.work_dir,
+            environ=self._environ,
+        )
+        res = catalog.addCard(
+            args.work_id,
+            str(title),
+            target_projects=self._parseExcludeIds(args.projects),
+            priority=args.priority,
+            modality=args.modality,
+            status=args.status,
+            after=self._parseExcludeIds(args.after),
+            body=args.body,
+            goal=args.goal,
+            overwrite=bool(args.overwrite),
+            work_dir=args.work_dir,
+            recompile_index=not bool(args.no_index),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2), file=out)
+        else:
+            print(self.formatAddReport(res), file=out)
+        return 0
+
+    def _runLaunch(self, args: argparse.Namespace, out: Any) -> int:
+        """Execute launch subcommand across sprint, agy, or local_farm."""
+        launcher = WorkCardLauncher(
+            projects_root=self.projects_root,
+            work_dir=args.work_dir,
+            environ=self._environ,
+        )
+        res = launcher.launch(
+            args.work_id,
+            via=args.via,
+            dry_run=bool(args.dry_run),
+            bridge_url=args.bridge_url,
+            work_dir=args.work_dir,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2), file=out)
+        else:
+            print(self.formatLaunchReport(res), file=out)
+        return 0 if res.get("ok") else 1
 
     @classmethod
     def runCli(

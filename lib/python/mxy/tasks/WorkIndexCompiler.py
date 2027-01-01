@@ -228,6 +228,22 @@ class WorkIndexCompiler:
         return counts
 
     @classmethod
+    def _locksConflict(
+        cls,
+        cand_locks: Set[str] | frozenset,
+        used_locks: Set[str] | frozenset,
+    ) -> bool:
+        """Return True when candidate locks collide with used locks."""
+        if not cand_locks or not used_locks:
+            return False
+        if (
+            cls.GENERAL_LOCK_SCOPE in cand_locks
+            or cls.GENERAL_LOCK_SCOPE in used_locks
+        ):
+            return True
+        return bool(cand_locks & used_locks)
+
+    @classmethod
     def _greedyFallback(
         cls, ordered: Sequence[Mapping[str, Any]], slots: int
     ) -> List[int]:
@@ -238,7 +254,7 @@ class WorkIndexCompiler:
             if len(chosen) >= slots:
                 break
             locks = set(card.get("lock_scopes") or ())
-            if not (locks & used):
+            if not cls._locksConflict(locks, used):
                 chosen.append(idx)
                 used.update(locks)
         return chosen
@@ -285,7 +301,7 @@ class WorkIndexCompiler:
                 return
             if cur_weight + optimisticAdd(idx, rem_slots) < best_key[0]:
                 return
-            if not (lock_sets[idx] & used):
+            if not cls._locksConflict(lock_sets[idx], used):
                 cur_indices.append(idx)
                 dfs(
                     idx + 1,
@@ -348,8 +364,14 @@ class WorkIndexCompiler:
         for idx, card in enumerate(ordered):
             if idx in chosen_set:
                 continue
-            overlap = sorted(set(card["lock_scopes"]) & selected_locks)
-            if overlap:
+            cand_locks = set(card["lock_scopes"])
+            if cls._locksConflict(cand_locks, selected_locks):
+                direct = cand_locks & selected_locks
+                overlap = (
+                    sorted(direct)
+                    if direct
+                    else [cls.GENERAL_LOCK_SCOPE]
+                )
                 conflicts.append({"id": card["id"], "overlap": overlap})
 
         return {

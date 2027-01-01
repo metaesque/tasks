@@ -2167,6 +2167,19 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - planSplit(self, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, force: bool = False) -> Dict[str, Any] - Parse backlog and compute transactional create/update/skip plan.
   - split(self, mode: str = 'dry-run', force: bool = False, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Execute backlog split in dry-run, stage, or commit mode.
 
+### tasks/lib/python/mxy/tasks/WorkCardCatalog.py (331 lines, 12,924 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardCatalog.py))
+
+- Summary: Card inspection and validated creation collaborator for mxy work.
+- WMC Imports: mxy.core (workspace)
+- Class WorkCardCatalog - Inspects work cards and creates validated active cards atomically.
+  - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind zero-CWD workspace root and optional work directory override.
+  - resolveWorkDir(self, work_dir: Optional[Path | str] = None) -> Path - Resolve work portfolio root defaulting to config/local/work.
+  - findCard(self, work_id: str, work_dir: Optional[Path | str] = None) -> Optional[Dict[str, Any]] - Locate a card by canonical ID across active and completed trees.
+  - showCard(self, work_id: str, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Load full metadata, locks, blockers, and body prose for work_id.
+  - addCard(self, work_id: str, title: str, *, target_projects: Sequence[str] | str = (), priority: str = WorkCardCodec.DEFAULT_PRIORITY, modality: str = WorkCardCodec.DEFAULT_MODALITY, status: str = WorkCardCodec.DEFAULT_STATUS, after: Sequence[str] | str = (), body: str = '', goal: str = '', overwrite: bool = False, work_dir: Optional[Path | str] = None, recompile_index: bool = True) -> Dict[str, Any] - Create a validated active work card and recompile WORK_INDEX.md.
+  - formatShowReport(cls, detail: Mapping[str, Any]) -> str - Render full card metadata, lock scopes, blockers, and body prose.
+  - formatAddReport(cls, result: Mapping[str, Any]) -> str - Render a concise ASCII receipt for a newly created work card.
+
 ### tasks/lib/python/mxy/tasks/WorkCardCodec.py (621 lines, 22,669 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardCodec.py))
 
 - Summary: Stdlib-only YAML frontmatter codec and bucket resolver for work cards.
@@ -2187,6 +2200,18 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
   - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
+### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (400 lines, 15,062 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
+
+- Summary: Direct multi-lane work-card launcher for sprint, agy, and local_farm.
+- WMC Imports: mxy.core (workspace)
+- Class WorkCardLauncher - Dispatches work cards to ChatX sprint composer-queue or magent harness.
+  - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None, http_post_fn: Optional[HttpPostFn] = None, run_cmd_fn: Optional[RunCmdFn] = None) -> None - Bind zero-CWD workspace root, catalog, and injectable I/O seams.
+  - buildMvipPack(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Select <= max_bytes MVIP router files for card target_projects.
+  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Build /composer-queue enqueue payload with right-docked hints.
+  - buildHarnessArgv(self, card: Mapping[str, Any], via: str) -> List[str] - Build zero-CWD magent harness run argv with --verify.
+  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
+  - formatLaunchReport(cls, result: Mapping[str, Any]) -> str - Render a concise zero-backtick ASCII launch receipt or preview.
+
 ### tasks/lib/python/mxy/tasks/WorkCardReconciler.py (461 lines, 18,308 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardReconciler.py))
 
 - Summary: Reconciles active work cards against completed sprints and ledgers.
@@ -2203,7 +2228,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - planReconcile(self, work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Dict[str, Any] - Cross-check active cards against completion sources without writing.
   - reconcile(self, mode: str = 'dry-run', work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Dict[str, Any] - Execute completed-card reconciliation in dry-run or commit mode.
 
-### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (486 lines, 18,194 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
+### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (508 lines, 18,949 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
 
 - Summary: Deterministic WORK_INDEX.md compiler and priority-weighted wave solver.
 - WMC Imports: mxy.core (workspace)
@@ -2219,7 +2244,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - renderIndexMarkdown(cls, scan_result: Mapping[str, Any], wave_result: Optional[Mapping[str, Any]] = None) -> str - Render a concise, token-lean, zero-backtick WORK_INDEX.md overview.
   - compileIndex(self, work_dir: Optional[Path | str] = None, output_path: Optional[Path | str] = None, write: bool = True, slots: int = DEFAULT_SLOTS) -> Dict[str, Any] - Scan active cards, solve top wave, and compile WORK_INDEX.md.
 
-### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (452 lines, 16,880 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
+### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (682 lines, 25,231 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
 
 - Summary: Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves.
 - Class WorkPortfolioCli - Implements split, index, and next subcommands for mxy work.
@@ -2229,6 +2254,9 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - formatIndexReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII receipt for index compilation.
   - formatWaveReport(cls, result: Mapping[str, Any]) -> str - Format a single-screen ASCII table for selected wave slots.
   - formatReconcileReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII summary for completed-card reconciliation.
+  - formatShowReport(cls, detail: Mapping[str, Any]) -> str - Format full card inspection report without backticks.
+  - formatAddReport(cls, result: Mapping[str, Any]) -> str - Format concise ASCII receipt for a newly created work card.
+  - formatLaunchReport(cls, result: Mapping[str, Any]) -> str - Format concise ASCII receipt or dry-run preview for card launch.
   - execute(self, args: argparse.Namespace, stdout: Optional[Any] = None, stderr: Optional[Any] = None) -> int - Dispatch parsed subcommand and emit human or JSON output.
   - runCli(cls, argv: Optional[Sequence[str]] = None, stdout: Optional[Any] = None, stderr: Optional[Any] = None, environ: Optional[Mapping[str, str]] = None) -> int - Parse argv and execute mxy work CLI returning POSIX exit code.
 

@@ -170,7 +170,7 @@ class TestWorkIndexCompiler(unittest.TestCase):
         self.assertEqual(res["skipped_lock_conflicts"][0]["id"], "CORE-BIG")
 
     def test_solveWave_disjoint(self) -> None:
-        """Enforce N-slot cap, exclude_ids, and workspace-general mutex."""
+        """Enforce N-slot cap, exclude_ids, and global workspace-general mutex."""
         cards = [
             {
                 "id": "GEN-1",
@@ -204,8 +204,63 @@ class TestWorkIndexCompiler(unittest.TestCase):
             },
         ]
         res = WorkIndexCompiler.solveWave(cards, slots=3, exclude_ids=["P-A"])
-        self.assertEqual([c["id"] for c in res["selected"]], ["GEN-1", "P-B", "P-C"])
-        self.assertEqual(res["total_weight"], 160)
+        self.assertEqual([c["id"] for c in res["selected"]], ["GEN-1"])
+        self.assertEqual(res["total_weight"], 100)
+        skipped_by_id = {
+            c["id"]: c["overlap"] for c in res["skipped_lock_conflicts"]
+        }
+        self.assertEqual(skipped_by_id["GEN-2"], ["workspace-general"])
+        self.assertEqual(skipped_by_id["P-B"], ["workspace-general"])
+        self.assertEqual(skipped_by_id["P-C"], ["workspace-general"])
+
+    def test_solveWave_general(self) -> None:
+        """Block workspace-general with project cards in exact and greedy paths."""
+        cards = [
+            {
+                "id": "GEN-1",
+                "weight": 100,
+                "lock_scopes": ["workspace-general"],
+                "readiness": "ready",
+            },
+            {
+                "id": "P-A",
+                "weight": 70,
+                "lock_scopes": ["tasks"],
+                "readiness": "ready",
+            },
+            {
+                "id": "P-B",
+                "weight": 70,
+                "lock_scopes": ["qs"],
+                "readiness": "ready",
+            },
+        ]
+        res = WorkIndexCompiler.solveWave(cards, slots=4)
+        self.assertEqual([c["id"] for c in res["selected"]], ["P-A", "P-B"])
+        self.assertEqual(res["total_weight"], 140)
+        self.assertEqual(
+            res["skipped_lock_conflicts"],
+            [{"id": "GEN-1", "overlap": ["workspace-general"]}],
+        )
+
+        # Greedy fallback: project-first blocks general; general-first blocks all.
+        proj_first = [
+            {"id": "P-HIGH", "weight": 100, "lock_scopes": ["tasks"]},
+            {"id": "GEN-LOW", "weight": 70, "lock_scopes": ["workspace-general"]},
+            {"id": "P-NEXT", "weight": 40, "lock_scopes": ["qs"]},
+        ]
+        self.assertEqual(
+            WorkIndexCompiler._greedyFallback(proj_first, slots=3),
+            [0, 2],
+        )
+        gen_first = [
+            {"id": "GEN-HIGH", "weight": 100, "lock_scopes": ["workspace-general"]},
+            {"id": "P-LOW", "weight": 70, "lock_scopes": ["tasks"]},
+        ]
+        self.assertEqual(
+            WorkIndexCompiler._greedyFallback(gen_first, slots=3),
+            [0],
+        )
 
     def test_solveWave_tiebreak(self) -> None:
         """Break equal-weight ties deterministically by lexicographic ID."""

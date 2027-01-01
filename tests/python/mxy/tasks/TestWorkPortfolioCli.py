@@ -46,7 +46,7 @@ Blocked until W-CORE finishes.
 
 
 class TestWorkPortfolioCli(unittest.TestCase):
-    """Verifies split, index, next, and reconcile CLI subcommands."""
+    """Verifies split, index, next, reconcile, show, add, and launch CLI."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -58,8 +58,22 @@ class TestWorkPortfolioCli(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def _seedLaunchRouters(self) -> None:
+        files = {
+            "AGENTS.md": "# Root Agents\nRules.\n",
+            "config/prompts/profiles/gemini_web.md": "# Gemini Web\nProfile.\n",
+            "tasks/Makefile": "test:\n\techo ok\n",
+            "tasks/docs/AGENTS.md": "# Tasks Agents\nInvariants.\n",
+            "tasks/docs/DESIGN.md": "# Tasks Design\nOverview.\n",
+            "agent/bin/magent.py": "#!/usr/bin/env python3\n",
+        }
+        for rel, content in files.items():
+            target = self.root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
     def test_buildParser(self) -> None:
-        """Parse split, index, next, and reconcile flags with defaults."""
+        """Parse split, next, reconcile, show, add, and launch CLI flags."""
         parser = WorkPortfolioCli.buildParser()
         s_args = parser.parse_args(["split", "--commit", "--force", "--json"])
         self.assertEqual(s_args.subcommand, "split")
@@ -73,18 +87,136 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.assertEqual(n_args.exclude, ["A,B"])
 
         r_args = parser.parse_args(
-            ["reconcile", "--commit", "--complete", "ID-1", "ID-2", "--complete", "ID-3,ID-4", "--json"]
+            [
+                "reconcile",
+                "--commit",
+                "--complete",
+                "ID-1",
+                "ID-2",
+                "--complete",
+                "ID-3,ID-4",
+                "--json",
+            ]
         )
         self.assertEqual(r_args.subcommand, "reconcile")
         self.assertTrue(r_args.commit)
-        self.assertTrue(r_args.json)
         self.assertEqual(
             WorkPortfolioCli._parseCompleteIds(r_args.complete),
             ["ID-1", "ID-2", "ID-3", "ID-4"],
         )
 
+        sh_args = parser.parse_args(["show", "W-QS", "--json"])
+        self.assertEqual(sh_args.subcommand, "show")
+        self.assertEqual(sh_args.work_id, "W-QS")
+        self.assertTrue(sh_args.json)
+
+        add_args = parser.parse_args(
+            [
+                "add",
+                "W-NEW",
+                "New Card",
+                "--project",
+                "tasks,qs",
+                "--priority",
+                "P1",
+                "--modality",
+                "local_farm",
+                "--after",
+                "W-CORE",
+            ]
+        )
+        self.assertEqual(add_args.subcommand, "add")
+        self.assertEqual(add_args.work_id, "W-NEW")
+        self.assertEqual(add_args.title, "New Card")
+        self.assertEqual(add_args.modality, "local_farm")
+
+        l_args = parser.parse_args(
+            [
+                "launch",
+                "W-NEW",
+                "--via",
+                "local_farm",
+                "--dry-run",
+                "--bridge-url",
+                "http://127.0.0.1:9999",
+                "--json",
+            ]
+        )
+        self.assertEqual(l_args.subcommand, "launch")
+        self.assertEqual(l_args.via, "local_farm")
+        self.assertTrue(l_args.dry_run)
+        self.assertEqual(l_args.bridge_url, "http://127.0.0.1:9999")
+
+    def test_formatWaveReport(self) -> None:
+        """Render modality badge and relative card path without backticks."""
+        report = WorkPortfolioCli.formatWaveReport(
+            {
+                "slots": 4,
+                "total_weight": 70,
+                "solver": "exact",
+                "work_dir": "/tmp/work",
+                "selected": [
+                    {
+                        "id": "WORK-1",
+                        "priority": "P1",
+                        "modality": "local_farm",
+                        "lock_scopes": ["tasks"],
+                        "rel_path": "active/tasks/WORK-1.md",
+                        "title": "Sample Launcher Task",
+                    }
+                ],
+                "skipped_lock_conflicts": [
+                    {"id": "GEN-1", "overlap": ["workspace-general"]}
+                ],
+            }
+        )
+        self.assertFalse("`" in report)
+        self.assertTrue("1. WORK-1 [P1] [local_farm]" in report)
+        self.assertTrue("path=active/tasks/WORK-1.md" in report)
+        self.assertTrue("GEN-1(workspace-general)" in report)
+
+    def test_formatAddReport(self) -> None:
+        """Render zero-backtick ASCII receipt for created work cards."""
+        report = WorkPortfolioCli.formatAddReport(
+            {
+                "id": "ADD-1",
+                "rel_path": "active/tasks/ADD-1.md",
+                "overwritten": False,
+                "lock_scopes": ["tasks"],
+                "meta": {
+                    "priority": "P1",
+                    "modality": "sprint",
+                    "status": "ready",
+                },
+                "index_output": "/tmp/work/WORK_INDEX.md",
+            }
+        )
+        self.assertFalse("`" in report)
+        self.assertTrue("Created work card ADD-1" in report)
+        self.assertTrue("active/tasks/ADD-1.md" in report)
+
+    def test_formatLaunchReport(self) -> None:
+        """Render zero-backtick ASCII launch preview for sprint lane."""
+        report = WorkPortfolioCli.formatLaunchReport(
+            {
+                "ok": True,
+                "id": "LAUNCH-1",
+                "via": "sprint",
+                "dry_run": True,
+                "endpoint": "http://127.0.0.1:8766/composer-queue",
+                "pack_name": "launch_1.txt",
+                "files": ["AGENTS.md"],
+                "mvip_bytes": 512,
+                "mvip_max_bytes": 76800,
+                "window_hints": {"dock": "right", "new_window": True},
+            }
+        )
+        self.assertFalse("`" in report)
+        self.assertTrue("Launch LAUNCH-1 via sprint (dry-run)" in report)
+        self.assertTrue("dock=right" in report)
+
     def test_runCli_split(self) -> None:
-        """Execute split in dry-run, stage, and commit modes via runCli."""
+        """Execute split in dry-run and commit modes via runCli."""
         out_dry = io.StringIO()
         rc_dry = WorkPortfolioCli.runCli(
             ["--projects-root", str(self.root), "split", "--dry-run", "--json"],
@@ -162,8 +294,122 @@ class TestWorkPortfolioCli(unittest.TestCase):
             stdout=out_excl,
         )
         self.assertEqual(rc_excl, 0)
-        self.assertTrue("W-QS" in out_excl.getvalue())
-        self.assertFalse("1. W-CORE" in out_excl.getvalue())
+        excl_text = out_excl.getvalue()
+        self.assertTrue("W-QS [P1] [sprint]" in excl_text)
+        self.assertTrue("path=active/qs/W-QS.md" in excl_text)
+        self.assertFalse("1. W-CORE" in excl_text)
+
+    def test_runCli_show(self) -> None:
+        """Inspect active card details in human and JSON modes."""
+        WorkPortfolioCli.runCli(
+            ["--projects-root", str(self.root), "split", "--commit"],
+            stdout=io.StringIO(),
+        )
+        out_human = io.StringIO()
+        rc_h = WorkPortfolioCli.runCli(
+            ["--projects-root", str(self.root), "show", "W-MAIL"],
+            stdout=out_human,
+        )
+        self.assertEqual(rc_h, 0)
+        txt = out_human.getvalue()
+        self.assertTrue("Work Card W-MAIL (blocked)" in txt)
+        self.assertTrue("missing_blockers=W-CORE" in txt)
+        self.assertTrue("Blocked until W-CORE finishes." in txt)
+
+        out_json = io.StringIO()
+        rc_j = WorkPortfolioCli.runCli(
+            ["--projects-root", str(self.root), "show", "W-QS", "--json"],
+            stdout=out_json,
+        )
+        self.assertEqual(rc_j, 0)
+        detail = json.loads(out_json.getvalue())
+        self.assertEqual(detail["id"], "W-QS")
+        self.assertEqual(detail["readiness"], "ready")
+
+    def test_runCli_add(self) -> None:
+        """Create a validated active card via CLI and update WORK_INDEX.md."""
+        out_add = io.StringIO()
+        rc = WorkPortfolioCli.runCli(
+            [
+                "--projects-root",
+                str(self.root),
+                "add",
+                "W-CLI-1",
+                "--title",
+                "CLI Minted Card",
+                "--project",
+                "tasks",
+                "--priority",
+                "P1",
+                "--modality",
+                "agy",
+                "--goal",
+                "Verify mxy work add.",
+                "--json",
+            ],
+            stdout=out_add,
+        )
+        self.assertEqual(rc, 0)
+        res = json.loads(out_add.getvalue())
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["rel_path"], "active/tasks/W-CLI-1.md")
+        self.assertTrue(Path(res["file_path"]).is_file())
+        self.assertTrue(Path(res["index_output"]).is_file())
+
+    def test_runCli_launch(self) -> None:
+        """Preview sprint, agy, and local_farm dry-run launches offline."""
+        self._seedLaunchRouters()
+        WorkPortfolioCli.runCli(
+            [
+                "--projects-root",
+                str(self.root),
+                "add",
+                "W-LAUNCH-1",
+                "Direct Launch Card",
+                "--project",
+                "tasks",
+            ],
+            stdout=io.StringIO(),
+        )
+
+        out_sp = io.StringIO()
+        rc_sp = WorkPortfolioCli.runCli(
+            [
+                "--projects-root",
+                str(self.root),
+                "launch",
+                "W-LAUNCH-1",
+                "--via",
+                "sprint",
+                "--dry-run",
+                "--json",
+            ],
+            stdout=out_sp,
+        )
+        self.assertEqual(rc_sp, 0)
+        sp_data = json.loads(out_sp.getvalue())
+        self.assertTrue(sp_data["ok"] and sp_data["dry_run"])
+        self.assertEqual(sp_data["window_hints"]["dock"], "right")
+        self.assertTrue("AGENTS.md" in sp_data["files"])
+
+        for lane in ("agy", "local_farm"):
+            out_lane = io.StringIO()
+            rc_lane = WorkPortfolioCli.runCli(
+                [
+                    "--projects-root",
+                    str(self.root),
+                    "launch",
+                    "W-LAUNCH-1",
+                    "--via",
+                    lane,
+                    "--dry-run",
+                ],
+                stdout=out_lane,
+            )
+            self.assertEqual(rc_lane, 0)
+            txt = out_lane.getvalue()
+            self.assertTrue(f"via {lane} (dry-run)" in txt)
+            self.assertTrue("harness run" in txt and "--verify" in txt)
 
     def test_runCli_reconcile(self) -> None:
         """Preview and commit completed cards via ledger and --complete flags."""
