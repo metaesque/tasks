@@ -674,10 +674,8 @@ class WorkspacePaths:
         return tuple(allowed)
 
     def resolve_safe_file_target(self, raw_rel_path: str) -> Tuple[Optional[Path], Optional[str]]:
-        """Validate and resolve [FILE:rel/path] inside root or metaxy/bin."""
-        rel_clean = raw_rel_path.strip().strip("'").strip('"')
-        while rel_clean.startswith("./"):
-            rel_clean = rel_clean[2:].strip()
+        """Validate and resolve [FILE:rel/path] inside root, overlay, or metaxy/bin."""
+        rel_clean = re.sub(r"^(?:\./\s*)+", "", raw_rel_path.strip().strip("'").strip('"')).strip()
         if not rel_clean:
             return None, "Empty path in [FILE:...] tag."
         if "\x00" in rel_clean or rel_clean.startswith(("/", "~")):
@@ -693,17 +691,18 @@ class WorkspacePaths:
             first_seg = rel_clean.split("/", 1)[0]
             if first_seg not in self.KNOWN_PROJECTS and not (self.projects_root / first_seg).is_dir():
                 try:
-                    repos = workspace.RepoManifest(projects_root=self.projects_root).listRepos()
-                    reg = {d for r in repos for d in (r.get("dir"), r.get("target_dir"), *(r.get("bundled_dirs") or ()), *(r.get("target_bundled_dirs") or ()))}
+                    reg = {d for r in workspace.RepoManifest(projects_root=self.projects_root).listRepos() for d in (r.get("dir"), r.get("target_dir"), *(r.get("bundled_dirs") or ()), *(r.get("target_bundled_dirs") or ()))}
                 except (OSError, ValueError):
                     reg = set()
                 if first_seg not in reg:
                     return None, f"Unknown top-level project '{first_seg}' in [FILE:{raw_rel_path}]."
-        m_link = self.projects_root / "metaxy"
-        allow_root = (m_link / "bin").resolve() if (rel_clean.startswith("metaxy/bin/") and m_link.is_symlink()) else self.projects_root
-        cand = (self.projects_root / rel_clean).resolve()
-        if not cand.is_relative_to(allow_root):
-            return None, f"Target path escapes projects root ({self.projects_root}): [FILE:{raw_rel_path}]"
+        if rel_clean.startswith("metaxy/bin/") and (m_link := self.projects_root / "metaxy").is_symlink():
+            cand, allow_root = (self.projects_root / rel_clean).resolve(), (m_link / "bin").resolve()
+            ov_err = None if cand.is_relative_to(allow_root) else f"Target path escapes projects root ({self.projects_root}): [FILE:{raw_rel_path}]"
+        else:
+            cand, allow_root, ov_err = workspace.LocalOverlayResolver.resolveAllowedTarget(self.projects_root, rel_clean)
+        if ov_err is not None or cand is None or allow_root is None:
+            return None, ov_err or f"Target path escapes projects root ({self.projects_root}): [FILE:{raw_rel_path}]"
         if not (rel_parts := cand.relative_to(allow_root).parts):
             return None, f"Target path points to projects root directory: [FILE:{raw_rel_path}]"
         if (bad := next((p for p in rel_parts if p in self.FORBIDDEN_PARTS), None)):
@@ -715,10 +714,10 @@ class WorkspacePaths:
         return cand, None
 
     def format_rel(self, path: Path) -> str:
-        """Format path relative to projects_root or metaxy/bin mount."""
+        """Format path relative to projects_root, local overlay, or metaxy/bin."""
+        if (rel := workspace.LocalOverlayResolver.formatRel(self.projects_root, path)) is not None:
+            return rel
         res, m_link = path.resolve(), self.projects_root / "metaxy"
-        if res.is_relative_to(self.projects_root):
-            return str(res.relative_to(self.projects_root))
         if m_link.is_symlink() and res != (mb := (m_link / "bin").resolve()) and res.is_relative_to(mb):
             return f"metaxy/bin/{res.relative_to(mb).as_posix()}"
         return str(path)

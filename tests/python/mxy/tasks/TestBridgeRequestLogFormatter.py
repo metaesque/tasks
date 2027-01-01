@@ -232,6 +232,35 @@ class TestBridgeRequestLogFormatter(unittest.TestCase):
         BridgeRequestLogFormatter.reset_state(start_seq=0, restore_stdout=True)
         self.assertIs(sys.stdout, orig)
 
+    def test_begin_scope_silent(self) -> None:
+        """Suppresses START and DONE banners when emit_banners=False while keeping a..Z| tags."""
+        buf = io.StringIO()
+        stream = BridgeRequestLogFormatter.install_stdout(buf)
+        with BridgeRequestLogFormatter.request_scope(
+            "POST /composer-queue", detail="scope=local", stream=stream, emit_banners=False
+        ) as ctx:
+            self.assertFalse(ctx["emit_banners"])
+            stream.write("active line\npartial-tail")
+
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(lines, ["  a| active line", "  a| partial-tail"])
+        self.assertFalse(any(ln.startswith("[gemclaw-req #") for ln in lines))
+
+    def test_is_idle_queue_request(self) -> None:
+        """Classifies idle peek and empty-claim polls vs active or error queue requests."""
+        fn = BridgeRequestLogFormatter.is_idle_queue_request
+        self.assertFalse(fn("/ingest", {"action": "peek"}))
+        self.assertTrue(fn("/composer-queue", {"action": "peek"}))
+        self.assertTrue(fn("/composer-queue", {"action": "claim"}))
+        self.assertTrue(fn("/exec-queue", {}))
+        self.assertTrue(fn("/exec-queue", {"action": "peek"}))
+        self.assertFalse(fn("/composer-queue", {"action": "enqueue"}))
+        self.assertFalse(fn("/exec-queue", {"action": "run"}))
+        self.assertTrue(fn("/composer-queue", {"action": "claim"}, 200, {"ok": True, "item": None}))
+        self.assertFalse(fn("/composer-queue", {"action": "claim"}, 200, {"ok": True, "item": {"id": 1}}))
+        self.assertFalse(fn("/exec-queue", {"action": "claim"}, 403, {"ok": False}))
+        self.assertFalse(fn("/composer-queue", {"action": "peek"}, 500, {"ok": False}))
+
 
 if __name__ == "__main__":
     unittest.main()

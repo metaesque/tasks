@@ -459,6 +459,67 @@ class TestCliEntrypointsSmoke(unittest.TestCase):
             self.assertTrue("tasks=1.0.1" in chk_buf.getvalue())
             self.assertTrue("chatx=1.0.0" in chk_buf.getvalue())
 
+    def test_flow_chatxExecReceipts(self) -> None:
+        """Prints <= 78-col staged composer item ID and target scope receipts in chatx_exec."""
+        import importlib.util
+        import io
+        from unittest.mock import patch
+
+        cli_path = PROJECTS_ROOT / "tasks" / "bin" / "chatx_exec.py"
+        spec = importlib.util.spec_from_file_location("chatx_exec_receipts_mod", cli_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        fake_http = {
+            "ok": True,
+            "exit_code": 0,
+            "output_bytes": 42,
+            "item": {"selector": "#3", "status": "COMPLETED"},
+            "composer_item": {
+                "item_id": "cmp-0007-abc123",
+                "mode": "stage",
+                "should_send": False,
+                "chat_scope": "/app/exec_receipt_chat",
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            ws_root = Path(td).resolve()
+            for sub in WorkspacePaths.FORMAL_PROJECT_DIRS:
+                (ws_root / "tasks" / sub).mkdir(parents=True, exist_ok=True)
+            out_buf = io.StringIO()
+            with patch.object(mod, "_post_exec_http", return_value=fake_http):
+                rc = mod.main(
+                    ["--projects-root", str(ws_root), "--run", "#3"],
+                    stdout=out_buf,
+                )
+            self.assertEqual(rc, 0)
+            lines = [ln for ln in out_buf.getvalue().splitlines() if ln.strip()]
+            self.assertTrue(
+                any("cmp-0007-abc123" in ln and "/app/exec_receipt_chat" in ln for ln in lines),
+                f"Missing staged receipt in {lines!r}",
+            )
+            for ln in lines:
+                self.assertLessEqual(len(ln), 78)
+
+            out_cmd = io.StringIO()
+            rc_dir = mod.main(
+                [
+                    "--projects-root", str(ws_root), "--direct",
+                    "--cmd", f"{sys.executable} -c \"print('ok')\"",
+                    "--chat-scope", "/app/direct_scope",
+                ],
+                stdout=out_cmd,
+            )
+            self.assertEqual(rc_dir, 0)
+            dir_lines = [ln for ln in out_cmd.getvalue().splitlines() if ln.strip()]
+            self.assertTrue(
+                any("[composer cmp-" in ln and "/app/direct_scope" in ln for ln in dir_lines),
+                f"Missing direct staged receipt in {dir_lines!r}",
+            )
+            for ln in dir_lines:
+                self.assertLessEqual(len(ln), 78)
+
 
 if __name__ == "__main__":
     unittest.main()

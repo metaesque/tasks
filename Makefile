@@ -5,7 +5,8 @@ include ../.Makefile.inherit
 
 .PHONY: ingest ingest-clip ingest-file ingest-draft serve chatx-serve \
 	status services-install services-uninstall services-status services-restart services-logs \
-	health-run health-serve net-doctor chrome sprint-digest dashboard open gcal gcal-dry normalize-addendum
+	health-run health-serve net-doctor chrome sprint-digest dashboard open gcal gcal-dry normalize-addendum \
+	work-split-dry work-index work-next
 
 ingest: ## Ingest newest unprocessed gemini-code download from ~/Downloads (hodo)
 	@$(PYTHON) "$(PROJECT_DIR)/bin/sync_todos.py" $(ARGS)
@@ -72,3 +73,12 @@ gcal-dry: ## Dry-run Google Calendar sync for open tasks and domain ticklers
 
 normalize-addendum: ## Normalize symbolic delta tags inside hcip_master_v[N]_addendum.md
 	@$(PYTHON) "$(PROJECT_DIR)/bin/sync_todos.py" --no-ingest --normalize-addendum $(ARGS)
+
+work-split-dry: ## Dry-run transactional split of WORK_BACKLOG.md into active work cards
+	@$(PYTHON) "$(PROJECT_DIR)/bin/mxy_work.py" split --dry-run
+
+work-index: ## Compile active work cards into token-lean WORK_INDEX.md
+	@$(PYTHON) "$(PROJECT_DIR)/bin/mxy_work.py" index
+
+work-next: ## Solve and print top 4 mutually lock-disjoint ready work cards
+	@$(PYTHON) "$(PROJECT_DIR)/bin/mxy_work.py" next --slots 4

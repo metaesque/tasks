@@ -633,6 +633,75 @@ class TestBridgeComposerQueueService(unittest.TestCase):
         self.assertEqual(c_rm, 200)
         self.assertTrue(r_rm["removed"])
 
+    def test_record_delivery_receipt_strips(self) -> None:
+        """Strips inline file_specs content on DELIVERED, FAILED, and CANCELED items."""
+        import json
+
+        spec = {
+            "name": "exec_log.txt",
+            "rel_path": "tasks/data/.exec_logs/exec_0001.log",
+            "mime_type": "text/plain",
+            "sha256_12": "abcdef123456",
+            "content": "large inline output payload",
+        }
+        r_ok = self.svc.enqueue_item(prompt="Deliver me", file_specs=[spec], emit_stdout=False)
+        r_fail = self.svc.enqueue_item(prompt="Fail me", file_specs=[spec], emit_stdout=False)
+        r_can = self.svc.enqueue_item(prompt="Cancel me", file_specs=[spec], emit_stdout=False)
+        r_pend = self.svc.enqueue_item(prompt="Keep pending", file_specs=[spec], emit_stdout=False)
+
+        self.svc.record_delivery_receipt(r_ok["item_id"], ok=True, tab_id=10, emit_stdout=False)
+        self.svc.record_delivery_receipt(
+            r_fail["item_id"], ok=False, tab_id=10, error="boom", emit_stdout=False
+        )
+        with self.svc._GLOBAL_LOCK:
+            st = self.svc._load_unlocked()
+            for it in st["items"]:
+                if it["item_id"] == r_can["item_id"]:
+                    it["status"] = BridgeComposerQueueService.STATUS_CANCELED
+            self.svc._save_unlocked(st)
+
+        persisted = json.loads(self.svc.queue_path().read_text(encoding="utf-8"))
+        by_id = {it["item_id"]: it for it in persisted["items"]}
+        for term_id in (r_ok["item_id"], r_fail["item_id"], r_can["item_id"]):
+            sp0 = by_id[term_id]["file_specs"][0]
+            self.assertNotIn("content", sp0)
+            self.assertEqual(sp0["name"], "exec_log.txt")
+            self.assertEqual(sp0["sha256_12"], "abcdef123456")
+        self.assertEqual(by_id[r_pend["item_id"]]["file_specs"][0]["content"], spec["content"])
+
+    def test_claim_next_item_fallback(self) -> None:
+        """Falls back from stale tab_id to matching chat_scope while keeping live tab_id priority."""
+        rec = self.svc.enqueue_item(
+            prompt="Stale tab fallback",
+            tab_id=555,
+            chat_scope="/app/chat_fb",
+            emit_stdout=False,
+        )
+        claimed = self.svc.claim_next_item(
+            open_tabs=[
+                {"tab_id": 700, "chat_scope": "/app/other"},
+                {"tab_id": 701, "chat_scope": "/u/0/app/chat_fb"},
+            ],
+            last_focused_tab_id=700,
+        )
+        self.assertIsNotNone(claimed)
+        self.assertEqual((claimed or {})["item_id"], rec["item_id"])
+        self.assertEqual((claimed or {})["resolved_tab_id"], 701)
+
+        rec_no_scope = self.svc.enqueue_item(prompt="No scope", tab_id=888, emit_stdout=False)
+        self.assertIsNone(
+            self.svc.claim_next_item(
+                open_tabs=[{"tab_id": 701, "chat_scope": "/u/0/app/chat_fb"}],
+                last_focused_tab_id=701,
+            )
+        )
+        exact = self.svc.claim_next_item(
+            open_tabs=[{"tab_id": 888, "chat_scope": "/app/x"}],
+            last_focused_tab_id=701,
+        )
+        self.assertEqual((exact or {})["item_id"], rec_no_scope["item_id"])
+        self.assertEqual((exact or {})["resolved_tab_id"], 888)
+
     def test_satisfies_oo_granularity_bounds(self) -> None:
         verifier = OoGranularityVerifier(PROJECTS_ROOT)
         src_path = (

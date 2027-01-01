@@ -97,6 +97,24 @@ def _post_exec_http(
     except OSError:
         return None
 
+def _print_staged_receipt(res: Dict[str, Any], out: Any) -> None:
+    """Print a <= 78-col receipt line for the staged composer item ID and target scope."""
+    comp = res.get("composer_item")
+    if not isinstance(comp, dict):
+        return
+    item_id = str(comp.get("item_id") or "").strip()
+    if not item_id:
+        return
+    scope = str(
+        comp.get("chat_scope")
+        or comp.get("target_selector")
+        or (f"tab:{comp['tab_id']}" if comp.get("tab_id") is not None else "current")
+    ).strip()
+    verb = "sent" if comp.get("should_send") or comp.get("mode") == "send" else "staged"
+    line = f"  + [composer {item_id}] {verb} -> {scope}"
+    if len(line) > 78:
+        line = line[:75].rstrip() + "..."
+    print(line, file=out)
 
 def _run_span_or_cmd(
     args: argparse.Namespace, paths: WorkspacePaths, out: Any
@@ -149,6 +167,7 @@ def _run_span_or_cmd(
                 f"exit={http_res['exit_code']} ({http_res['output_bytes']}B)"[: 78],
                 file=out,
             )
+            _print_staged_receipt(http_res, out)
             return 0 if http_res.get("ok") else 1
 
     res = ExecRunner(paths, stdout=out).run_ad_hoc(
@@ -160,8 +179,8 @@ def _run_span_or_cmd(
         chat_scope=chat_scope,
         tab_id=tab_id,
     )
+    _print_staged_receipt(res, out)
     return 0 if res.get("ok") else 1
-
 
 def _dispatch_queue_flag(
     args: argparse.Namespace, paths: WorkspacePaths, out: Any
@@ -230,6 +249,7 @@ def _dispatch_queue_flag(
                     f"  + [exec {it['selector']}] {it['status']} exit={http_r['exit_code']}"[: 78],
                     file=out,
                 )
+                _print_staged_receipt(http_r, out)
                 return 0 if http_r.get("ok") else 1
         res = ExecRunner(paths, stdout=out).run_item(
             selector=sel,
@@ -238,6 +258,7 @@ def _dispatch_queue_flag(
             chat_scope=args.chat_scope,
             tab_id=args.tab_id,
         )
+        _print_staged_receipt(res, out)
         return 0 if res.get("ok") else 1
     return None
 

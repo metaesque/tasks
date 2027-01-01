@@ -38,7 +38,7 @@ from .BridgeStatusSnapshotBuilder import BridgeStatusSnapshotBuilder  # noqa: E4
 class HodoBridgeHandler(BaseHTTPRequestHandler):
     """Serves /ping, /status, /workspace-files, /prompts, /test-output, /batch-preflight, /read-*, /pack, /archive-*, /ingest, /apply-quarantine, /run-tests, & /probe."""
 
-    BRIDGE_VERSION = "1.13.56"
+    BRIDGE_VERSION = "1.13.60"
     STARTED_AT_NS: int = time.time_ns()
     _CODE_WATCHDOG: Optional[Any] = None
     DEFAULT_HOST = "127.0.0.1"
@@ -193,7 +193,7 @@ class HodoBridgeHandler(BaseHTTPRequestHandler):
             return f"siblings={sum(1 for v in sibs.values() if isinstance(v, dict) and v.get('installed'))}/{len(sibs)}"
         return "ok"
 
-    def _begin_request_banner(self, method: str, route: str, scope_hint: Optional[str] = None) -> None:
+    def _begin_request_banner(self, method: str, route: str, scope_hint: Optional[str] = None, emit_banners: bool = True) -> None:
         """Start an a..Z| request scope for non-poll HTTP routes."""
         from mxy.tasks.BridgeRequestLogFormatter import BridgeRequestLogFormatter
 
@@ -202,7 +202,7 @@ class HodoBridgeHandler(BaseHTTPRequestHandler):
             return
         self._next_request_seq()
         scope_lbl = WorkspacePaths.sanitize_scope_id(scope_hint) or "local"
-        ctx = BridgeRequestLogFormatter.begin_scope(f"{method} {route}", detail=f"scope={scope_lbl}", inherit_existing=False, bind_context=True)
+        ctx = BridgeRequestLogFormatter.begin_scope(f"{method} {route}", detail=f"scope={scope_lbl}", emit_banners=emit_banners, inherit_existing=False, bind_context=True)
         ctx.update({"method": method, "route": route})
         self._active_req_ctx = ctx
 
@@ -605,13 +605,13 @@ class HodoBridgeHandler(BaseHTTPRequestHandler):
         if route in ("/composer-queue", "/exec-queue"):
             import io
             from mxy.tasks.BridgeComposerQueueService import BridgeComposerQueueService
-
-            q_act = str(body.get("action") or ("peek" if route == "/exec-queue" else "")).strip().lower()
-            is_idle, q_buf = q_act in ("peek", "claim"), (io.StringIO() if q_act in ("peek", "claim") else None)
+            from mxy.tasks.BridgeRequestLogFormatter import BridgeRequestLogFormatter
+            is_idle = BridgeRequestLogFormatter.is_idle_queue_request(route, body)
+            q_buf = io.StringIO() if is_idle else None
             if not is_idle:
                 self._begin_request_banner("POST", route, banner_scope)
             st_q, pay_q = BridgeComposerQueueService.execute_composer_queue_request(self.paths, body, stdout=q_buf) if route == "/composer-queue" else BridgeComposerQueueService.execute_exec_queue_request(self.paths, body, headers=self.headers)
-            if is_idle and (st_q >= 400 or (q_act == "claim" and pay_q.get("item") is not None)):
+            if is_idle and not BridgeRequestLogFormatter.is_idle_queue_request(route, body, st_q, pay_q):
                 self._begin_request_banner("POST", route, banner_scope)
                 if q_buf and q_buf.getvalue():
                     sys.stdout.write(q_buf.getvalue())

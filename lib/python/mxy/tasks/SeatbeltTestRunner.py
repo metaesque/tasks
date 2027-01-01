@@ -42,6 +42,7 @@ class SeatbeltTestRunner:
         allow_unsandboxed_fallback: Optional[bool] = None,
         run_cmd: Optional[Callable[..., subprocess.CompletedProcess]] = None,
         os_adapter: Optional[OsPlatformAdapter] = None,
+        venv_sync: Optional[Any] = None,
     ) -> None:
         """Bind WorkspacePaths, sandbox binary, subprocess seam, and OsPlatformAdapter."""
         self.paths: WorkspacePaths = paths
@@ -50,6 +51,7 @@ class SeatbeltTestRunner:
         default_fb = self.os_adapter.os_family != OsPlatformAdapter.OS_MACOS
         self.allow_unsandboxed_fallback: bool = default_fb if allow_unsandboxed_fallback is None else bool(allow_unsandboxed_fallback)
         self._run_cmd = run_cmd
+        self._venv_sync = venv_sync
 
     def resolve_target_projects(
         self, target_projects: Optional[Sequence[str]] = None, all_projects: bool = False,
@@ -447,6 +449,35 @@ class SeatbeltTestRunner:
             "test_run_id": int(test_run_id), "ingest_seq": int(ingest_seq),
         }
 
+    def _ensure_pretest_env_sync(
+        self, inherited_seatbelt: bool, projs: List[str],
+        eff_tid: int, eff_iseq: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Run stamp-gated VenvSyncEngine.ensureSynced() before jailed workers."""
+        if (
+            inherited_seatbelt
+            or os.environ.get(ProbeRunner.SEATBELT_ACTIVE_ENV) == "1"
+            or (self._run_cmd is not None and self._venv_sync is None)
+        ):
+            return None
+        eng = self._venv_sync or workspace.VenvSyncEngine(
+            projects_root=self.paths.projects_root
+        )
+        res = eng.ensureSynced(create_if_missing=False)
+        if res.get("ok"):
+            return None
+        err_msg = str(res.get("error") or "Pre-test .venv requirements sync failed.")
+        return {
+            "ran": False, "ok": False, "exit_code": 1, "projects": projs,
+            "failed_projects": list(projs),
+            "project_results": {
+                p: {"ok": False, "exit_code": 1, "duration_sec": 0.0} for p in projs
+            },
+            "static_checks": [], "sandbox_mode": "env-sync-failed",
+            "error": err_msg, "output": err_msg, "output_tail": err_msg,
+            "test_run_id": int(eff_tid), "ingest_seq": int(eff_iseq),
+        }
+
     def run_suite(
         self, target_projects: Optional[Sequence[str]] = None, all_projects: bool = False,
         run_static_checks: bool = True, use_sandbox: bool = True, verbose: bool = False,
@@ -479,6 +510,8 @@ class SeatbeltTestRunner:
         sandbox_active, inherited_seatbelt, sandbox_mode = self._resolve_sandbox_state(use_sandbox)
         if sandbox_mode == OsPlatformAdapter.MODE_UNAVAILABLE:
             return self._build_unavailable_or_empty_result(projs, True, eff_tid, eff_iseq)
+        if sync_fail := self._ensure_pretest_env_sync(inherited_seatbelt, projs, eff_tid, eff_iseq):
+            return sync_fail
 
         ws_runner = self.paths.todo_project_root / "bin" / "run_tests.py"
         runner_script = ws_runner if ws_runner.is_file() else (_ENGINE_TODO_ROOT / "bin" / "run_tests.py")

@@ -100,6 +100,48 @@ class TestAppendDirectiveApplier(unittest.TestCase):
         self.assertIsNone(empty_res)
         self.assertIn("Empty", empty_err or "")
 
+    def test_validate_append_directive_overlay(self) -> None:
+        """Permits overlay APPEND targets and rejects external symlink escapes."""
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            ov_root = base / "vault" / "local"
+            outside = base / "outside"
+            (ov_root / "config").mkdir(parents=True)
+            (ov_root / "tasks" / "data").mkdir(parents=True)
+            outside.mkdir(parents=True)
+            (self.root / "config").mkdir(parents=True, exist_ok=True)
+            (self.root / "config" / "local").symlink_to(
+                ov_root / "config", target_is_directory=True
+            )
+            (self.root / "tasks" / "data" / "local").symlink_to(
+                ov_root / "tasks" / "data", target_is_directory=True
+            )
+            (ov_root / "config" / "escape.txt").symlink_to(outside / "leak.txt")
+
+            with patch.dict("os.environ", {"METAXY_ROOT": str(base / "vault")}, clear=False):
+                parsed_cfg, err_cfg = AppendDirectiveApplier.validate_append_directive(
+                    self.paths, self.validator, "config/local/notes.md", "## Note\n"
+                )
+                self.assertIsNone(err_cfg)
+                assert parsed_cfg is not None
+                self.assertEqual(parsed_cfg[0], "config/local/notes.md")
+                self.assertEqual(parsed_cfg[1], ov_root / "config" / "notes.md")
+
+                parsed_dat, err_dat = AppendDirectiveApplier.validate_append_directive(
+                    self.paths, self.validator, "tasks/data/local/events.jsonl", '{"ok":true}\n'
+                )
+                self.assertIsNone(err_dat)
+                assert parsed_dat is not None
+                self.assertEqual(parsed_dat[0], "tasks/data/local/events.jsonl")
+
+                bad, bad_err = AppendDirectiveApplier.validate_append_directive(
+                    self.paths, self.validator, "config/local/escape.txt", "leak\n"
+                )
+                self.assertIsNone(bad)
+                self.assertIsNotNone(bad_err)
+
     def test_apply_append_entries_deduplicates_tail(self) -> None:
         md_p = self.root / "tasks" / "docs" / "CHANGELOG.md"
         md_p.write_text("# Changelog\n\n## v1.13.10\n\n- Prior entry.\n", encoding="utf-8")

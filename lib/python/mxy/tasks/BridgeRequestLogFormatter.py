@@ -97,6 +97,28 @@ class BridgeRequestLogFormatter:
         return f"[gemclaw-req #{int(seq)} {letter} {norm_phase} {clean_act}{suffix}]"
 
     @classmethod
+    def is_idle_queue_request(
+        cls,
+        route: str,
+        body: Optional[Dict[str, Any]] = None,
+        status_code: Optional[int] = None,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Return True when a queue route request is an idle peek or empty claim."""
+        clean_route = str(route or "").strip()
+        if clean_route not in ("/composer-queue", "/exec-queue"):
+            return False
+        raw_act = (body or {}).get("action") if isinstance(body, dict) else None
+        act = str(raw_act or ("peek" if clean_route == "/exec-queue" else "")).strip().lower()
+        if act not in ("peek", "claim"):
+            return False
+        if status_code is not None and int(status_code) >= 400:
+            return False
+        if act == "claim" and isinstance(payload, dict) and payload.get("item") is not None:
+            return False
+        return True
+
+    @classmethod
     def install_stdout(
         cls, stream: Optional[Any] = None
     ) -> "BridgeRequestLogFormatter":

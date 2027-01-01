@@ -74,6 +74,45 @@ class TestBridgeReadFilesService(unittest.TestCase):
         )
         self.assertEqual(bad_code, 400)
 
+    def test_execute_read_files_overlay(self) -> None:
+        """Reads config/local and data/local overlay symlinks; blocks escapes."""
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            ov_root = base / "vault" / "local"
+            outside = base / "outside"
+            (ov_root / "config").mkdir(parents=True)
+            (ov_root / "alpha" / "data").mkdir(parents=True)
+            outside.mkdir(parents=True)
+            (ov_root / "config" / "vault.md").write_text("# Config Vault\n", encoding="utf-8")
+            (ov_root / "alpha" / "data" / "notes.md").write_text("Private note.\n", encoding="utf-8")
+            (outside / "secret.txt").write_text("nope\n", encoding="utf-8")
+            (ov_root / "config" / "escape.txt").symlink_to(outside / "secret.txt")
+            (self.root / "config").mkdir(parents=True, exist_ok=True)
+            (self.root / "config" / "local").symlink_to(
+                ov_root / "config", target_is_directory=True
+            )
+            (self.root / "alpha" / "data" / "local").symlink_to(
+                ov_root / "alpha" / "data", target_is_directory=True
+            )
+
+            with patch.dict("os.environ", {"METAXY_ROOT": str(base / "vault")}, clear=False):
+                code, res = BridgeReadFilesService.execute_read_files_request(
+                    self.paths,
+                    raw_files=["config/local/vault.md", "alpha/data/local/notes.md"],
+                    pack_result=False,
+                )
+                self.assertEqual(code, 200)
+                by_rel = {f["rel_path"]: f["content"] for f in res["files"]}
+                self.assertEqual(by_rel["config/local/vault.md"], "# Config Vault\n")
+                self.assertEqual(by_rel["alpha/data/local/notes.md"], "Private note.\n")
+
+                bad_code, _ = BridgeReadFilesService.execute_read_files_request(
+                    self.paths, raw_files=["config/local/escape.txt"]
+                )
+                self.assertEqual(bad_code, 400)
+
     def test_execute_read_files_md_sections(self) -> None:
         """Extracts Markdown section and #preamble slices and flags missing sections."""
         md_rel = "alpha/docs/GUIDE.md"

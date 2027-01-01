@@ -627,6 +627,79 @@ class TestSeatbeltTestRunner(unittest.TestCase):
         self.assertEqual((r2["test_run_id"], r2["ingest_seq"]), (2, 3))
         self.assertEqual((r3["test_run_id"], r3["ingest_seq"]), (3, 3))
 
+    def test_run_suite_pretestEnvSync(self) -> None:
+        """Runs stamp-gated pre-test sync before workers and skips when jailed."""
+        from mxy.core import workspace as core_workspace
+
+        venv_dir = self.root / ".venv"
+        (venv_dir / "bin").mkdir(parents=True, exist_ok=True)
+        (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+        (venv_dir / "bin" / "python3").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.root / "alpha" / "requirements.txt").write_text("pkg>=1.0\n", encoding="utf-8")
+
+        events: List[str] = []
+
+        def ok_sync_cmd(argv: List[str], **_kw: Any) -> subprocess.CompletedProcess:
+            events.append("sync")
+            return subprocess.CompletedProcess(argv, 0, stdout="synced\n", stderr="")
+
+        def ok_worker(argv: List[str], **_kw: Any) -> subprocess.CompletedProcess:
+            events.append("worker")
+            return subprocess.CompletedProcess(argv, 0, stdout="OK\n", stderr="")
+
+        eng = core_workspace.VenvSyncEngine(
+            projects_root=self.root,
+            which_fn=lambda n: "/opt/bin/uv" if n == "uv" else None,
+            run_cmd=ok_sync_cmd,
+        )
+        old_sb = os.environ.pop(ProbeRunner.SEATBELT_ACTIVE_ENV, None)
+        try:
+            runner = SeatbeltTestRunner(
+                self.paths, allow_unsandboxed_fallback=True, run_cmd=ok_worker, venv_sync=eng
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = runner.run_suite(
+                    target_projects=["alpha"], run_static_checks=False,
+                    use_sandbox=False, persist_logs=False,
+                )
+            self.assertTrue(res["ok"])
+            self.assertEqual(events[:2], ["sync", "sync"])
+            self.assertEqual(events[-1], "worker")
+
+            (self.root / "alpha" / "requirements.txt").write_text("pkg>=2.0\n", encoding="utf-8")
+            events.clear()
+            fail_eng = core_workspace.VenvSyncEngine(
+                projects_root=self.root,
+                which_fn=lambda n: "/opt/bin/uv" if n == "uv" else None,
+                run_cmd=lambda argv, **_kw: subprocess.CompletedProcess(
+                    argv, 1, stdout="", stderr="conflict on pkg>=2.0"
+                ),
+            )
+            fail_runner = SeatbeltTestRunner(
+                self.paths, allow_unsandboxed_fallback=True, run_cmd=ok_worker, venv_sync=fail_eng
+            )
+            fail_res = fail_runner.run_suite(
+                target_projects=["alpha"], run_static_checks=False,
+                use_sandbox=False, persist_logs=False,
+            )
+            self.assertFalse(fail_res["ok"])
+            self.assertEqual(fail_res["sandbox_mode"], "env-sync-failed")
+            self.assertIn("conflict on pkg>=2.0", fail_res["error"])
+            self.assertEqual(events, [])
+
+            os.environ[ProbeRunner.SEATBELT_ACTIVE_ENV] = "1"
+            jailed_res = fail_runner.run_suite(
+                target_projects=["alpha"], run_static_checks=False,
+                use_sandbox=False, persist_logs=False,
+            )
+            self.assertTrue(jailed_res["ok"])
+            self.assertEqual(events, ["worker"])
+        finally:
+            if old_sb is not None:
+                os.environ[ProbeRunner.SEATBELT_ACTIVE_ENV] = old_sb
+            else:
+                os.environ.pop(ProbeRunner.SEATBELT_ACTIVE_ENV, None)
+
 
 if __name__ == "__main__":
     unittest.main()

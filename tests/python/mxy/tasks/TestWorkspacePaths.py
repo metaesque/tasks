@@ -258,6 +258,57 @@ class TestWorkspacePaths(unittest.TestCase):
             self.assertIsNone(trav_p)
             self.assertIsNotNone(trav_err)
 
+    def test_resolve_safe_file_target_overlay(self) -> None:
+        """Permits config/local and data/local overlay symlinks; blocks escapes."""
+        from unittest.mock import patch
+        from mxy.tasks.CaptureParser import CaptureParser
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            ov_root = base / "vault" / "local"
+            outside = base / "outside"
+            (ov_root / "config").mkdir(parents=True)
+            (ov_root / "tasks" / "data").mkdir(parents=True)
+            outside.mkdir(parents=True)
+            (self.root / "config").mkdir(parents=True, exist_ok=True)
+            (self.root / "config" / "local").symlink_to(
+                ov_root / "config", target_is_directory=True
+            )
+            (self.root / "tasks" / "data" / "local").symlink_to(
+                ov_root / "tasks" / "data", target_is_directory=True
+            )
+            (ov_root / "config" / "escape.md").symlink_to(outside / "leak.md")
+            (ov_root / "tasks" / "data" / "doc.md").write_text(
+                "# Vault\n\nBody.\n", encoding="utf-8"
+            )
+
+            with patch.dict("os.environ", {"METAXY_ROOT": str(base / "vault")}, clear=False):
+                cfg_p, cfg_err = self.wp.resolve_safe_file_target("config/local/notes.md")
+                self.assertIsNone(cfg_err)
+                self.assertEqual(cfg_p, ov_root / "config" / "notes.md")
+                assert cfg_p is not None
+                self.assertEqual(self.wp.format_rel(cfg_p), "config/local/notes.md")
+
+                data_p, data_err = self.wp.resolve_safe_file_target("tasks/data/local/doc.md")
+                self.assertIsNone(data_err)
+                self.assertEqual(data_p, ov_root / "tasks" / "data" / "doc.md")
+                assert data_p is not None
+                self.assertEqual(self.wp.format_rel(data_p), "tasks/data/local/doc.md")
+
+                esc_p, esc_err = self.wp.resolve_safe_file_target("config/local/escape.md")
+                self.assertIsNone(esc_p)
+                self.assertIsNotNone(esc_err)
+
+                parser = CaptureParser(self.wp)
+                ok_blocks, ok_err = parser.parse_strict(
+                    "[FILE:config/local/new.md]\n# Local\n[/FILE:config/local/new.md]\n"
+                    "[PATCH:tasks/data/local/doc.md]\n@@ replace Vault\n# Vault\n\nUpdated.\n"
+                    "[/PATCH:tasks/data/local/doc.md]\n"
+                )
+                self.assertIsNone(ok_err)
+                self.assertEqual(ok_blocks["FILE"][0][0], "config/local/new.md")
+                self.assertEqual(ok_blocks["PATCH"][0][0], "tasks/data/local/doc.md")
+
     def test_resolve_safe_file_target_canary(self) -> None:
         """Accepts canary and RepoManifest bundled_dirs while blocking rogue dirs."""
         import json

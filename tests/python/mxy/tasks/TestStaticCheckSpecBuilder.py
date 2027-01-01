@@ -77,6 +77,33 @@ class TestStaticCheckSpecBuilder(unittest.TestCase):
         )
         self.assertEqual([s for s in skipped if s["id"] == "oo_granularity"], [])
 
+    def test_build_specs_dependencyHygiene(self) -> None:
+        """Registers dependency_hygiene after oo_granularity with --files."""
+        todo_pkg = self.root / "tasks" / "lib" / "python" / "mxy" / "tasks"
+        todo_pkg.mkdir(parents=True, exist_ok=True)
+        (todo_pkg / "OoGranularityVerifier.py").write_text("# oo\n", encoding="utf-8")
+        ws_dir = self.root / "core" / "lib" / "python" / "mxy" / "core" / "workspace"
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        (ws_dir / "DependencyHygieneVerifier.py").write_text("# dep\n", encoding="utf-8")
+
+        full = tasks.StaticCheckSpecBuilder.buildSpecs(self.root, ["tasks", "core"])
+        ids = [s["id"] for s in full]
+        self.assertEqual(ids, ["oo_granularity", "dependency_hygiene"])
+        dep_full = next(s for s in full if s["id"] == "dependency_hygiene")
+        self.assertEqual(dep_full["argv"][-2:], ["tasks", "core"])
+
+        inc = tasks.StaticCheckSpecBuilder.buildSpecs(
+            self.root, ["alpha"], changed_files=["alpha/lib/python/mxy/alpha/Mod.py"]
+        )
+        dep_inc = next(s for s in inc if s["id"] == "dependency_hygiene")
+        self.assertIn("--files", dep_inc["argv"])
+        self.assertIn("alpha/lib/python/mxy/alpha/Mod.py", dep_inc["argv"])
+
+        tests_only = tasks.StaticCheckSpecBuilder.buildSpecs(
+            self.root, ["alpha"], changed_files=["alpha/tests/python/mxy/alpha/TestMod.py"]
+        )
+        self.assertEqual([s for s in tests_only if s["id"] == "dependency_hygiene"], [])
+
     def test_fold_outcome(self) -> None:
         """Folds failing static check outcome into project_results and failing_harnesses."""
         projs: List[str] = ["alpha"]

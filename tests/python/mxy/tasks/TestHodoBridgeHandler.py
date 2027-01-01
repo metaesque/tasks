@@ -951,13 +951,8 @@ class TestHodoBridgeHandler(unittest.TestCase):
 
         def host_exec_post(payload: dict) -> tuple[int, dict]:
             req = urllib.request.Request(
-                self.base_url + "/exec-queue",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "X-WMC-Hodo-Client": "hodo-emacs-cli",
-                    ExecQueueStore.EXEC_TOKEN_HEADER: exec_tok,
-                },
+                self.base_url + "/exec-queue", data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-WMC-Hodo-Client": "hodo-emacs-cli", ExecQueueStore.EXEC_TOKEN_HEADER: exec_tok},
                 method="POST",
             )
             try:
@@ -974,8 +969,7 @@ class TestHodoBridgeHandler(unittest.TestCase):
             c_ep1, r_ep1 = self._request("POST", "/exec-queue", body={"action": "peek"})
             c_ep2, r_ep2 = self._request("POST", "/exec-queue", body={})
         self.assertEqual((c_cp, c_ec, c_ep1, c_ep2), (200, 200, 200, 200))
-        self.assertTrue(r_cp["ok"] and r_ep1["ok"] and r_ep2["ok"])
-        self.assertIsNone(r_ec["item"])
+        self.assertTrue(r_cp["ok"] and r_ep1["ok"] and r_ep2["ok"] and r_ec["item"] is None)
         self.assertEqual(idle_buf.getvalue(), "")
 
         active_buf = io.StringIO()
@@ -984,32 +978,18 @@ class TestHodoBridgeHandler(unittest.TestCase):
                 c_cap, r_cap = self._request("GET", "/capabilities")
                 self.assertEqual(c_cap, 200)
                 self.assertTrue(r_cap["ok"] and "platform" in r_cap and "siblings" in r_cap)
-
-                c_enq, _ = self._request(
-                    "POST", "/composer-queue",
-                    body={"action": "enqueue", "prompt": "Check queue banner", "mode": "stage"},
-                )
+                c_enq, _ = self._request("POST", "/composer-queue", body={"action": "enqueue", "prompt": "Check queue banner", "mode": "stage"})
                 self.assertEqual(c_enq, 200)
-                c_clm, r_clm = self._request(
-                    "POST", "/composer-queue",
-                    body={"action": "claim", "open_tabs": [{"tab_id": 21, "chat_scope": "/app/c21"}]},
-                )
+                c_clm, r_clm = self._request("POST", "/composer-queue", body={"action": "claim", "open_tabs": [{"tab_id": 21, "chat_scope": "/app/c21"}]})
                 self.assertEqual(c_clm, 200)
                 self.assertIsNotNone(r_clm["item"])
-                c_rcp, _ = self._request(
-                    "POST", "/composer-queue",
-                    body={"action": "receipt", "item_id": r_clm["item"]["item_id"], "ok": True},
-                )
+                c_rcp, _ = self._request("POST", "/composer-queue", body={"action": "receipt", "item_id": r_clm["item"]["item_id"], "ok": True})
                 self.assertEqual(c_rcp, 200)
                 c_lst, _ = self._request("POST", "/composer-queue", body={"action": "list"})
                 self.assertEqual(c_lst, 200)
                 c_bad_c, _ = self._request("POST", "/composer-queue", body={"action": "invalid_op"})
                 self.assertEqual(c_bad_c, 400)
-
-                c_ex_enq, r_ex_enq = self._request(
-                    "POST", "/exec-queue",
-                    body={"action": "enqueue", "command": "echo hi", "cwd": "."},
-                )
+                c_ex_enq, r_ex_enq = self._request("POST", "/exec-queue", body={"action": "enqueue", "command": "echo hi", "cwd": "."})
                 self.assertEqual(c_ex_enq, 200)
                 c_ex_get, _ = host_exec_post({"action": "get", "selector": r_ex_enq["item"]["exec_id"]})
                 self.assertEqual(c_ex_get, 200)
@@ -1035,13 +1015,11 @@ class TestHodoBridgeHandler(unittest.TestCase):
         assert spec is not None and spec.loader is not None
         cli_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli_mod)
-        cap_out = io.StringIO()
+        cap_out, ping_out = io.StringIO(), io.StringIO()
         self.assertEqual(cli_mod.main(["--projects-root", str(self.root), "--capabilities"], stdout=cap_out), 0)
         self.assertTrue(json.loads(cap_out.getvalue())["ok"])
-        ping_out = io.StringIO()
         self.assertEqual(cli_mod.main(["--host", "127.0.0.1", "--port", str(self.port), "--ping"], stdout=ping_out), 0)
         self.assertTrue(json.loads(ping_out.getvalue())["ok"])
-
         mk_txt = (PROJECT_ROOT.parent / "Makefile").read_text(encoding="utf-8")
         for target_lbl in ("chatx-serve:", "chatx-bridge:"):
             self.assertIn(target_lbl, mk_txt)

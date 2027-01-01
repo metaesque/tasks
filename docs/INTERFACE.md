@@ -6,7 +6,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
 ## 1. CLI Entrypoints (bin/)
 
 - See tasks/docs/CLI.md and WORKSPACE_CLI.md for CLI flags, subcommands, and Make targets.
-- Entrypoints (19): bump_version.py, bundle_project.py, chatx_bridge.py, chatx_exec.py, chatx_git.py, chatx_prompt.py, chatx_server.py, chatx_sprint.py, chatx_tabs.py, launch_chrome.py, mxy_git.py, mxy_health.py, mxy_release.py, mxy_services.py, net_doctor.py, run_tests.py, scan_workspace.py, setup_gcloud_probe_ro.py, sync_todos.py
+- Entrypoints (20): bump_version.py, bundle_project.py, chatx_bridge.py, chatx_exec.py, chatx_git.py, chatx_prompt.py, chatx_server.py, chatx_sprint.py, chatx_tabs.py, launch_chrome.py, mxy_git.py, mxy_health.py, mxy_release.py, mxy_services.py, mxy_work.py, net_doctor.py, run_tests.py, scan_workspace.py, setup_gcloud_probe_ro.py, sync_todos.py
 
 ## 2. Python Library Classes (lib/python/mxy/)
 
@@ -131,7 +131,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - inspect_batch(self, raw_files: Sequence[str], batch_id: str = '', gear: str = '', target_projects: Optional[Sequence[str]] = None, sprint_id: str = '', session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None, consecutive_stream_drops: int = 0, prior_batch_files: Optional[Sequence[str]] = None, batch_prompt: str = '', batch_title: str = '', active_kv_files: Optional[Sequence[str]] = None, remaining_batches: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any] - Inspect batch files, steering notes, entropy, cards, release guards, & contract.
   - execute_request(cls, paths: WorkspacePaths, body: Mapping[str, Any]) -> Tuple[int, Dict[str, Any]] - Validate and execute a POST /batch-preflight request body.
 
-### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (683 lines, 37,183 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
+### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (700 lines, 37,895 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
 
 - Summary: Persistent southbound composer stage/send queue, <=78-col receipts, & route helpers.
 - WMC Imports: mxy.core.workspace.AtomicFileWriter (AtomicFileWriter), mxy.tasks.ExecQueueStore (ExecQueueStore), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.OsPlatformAdapter (OsPlatformAdapter), mxy.tasks.ComposerSprintSeedNormalizer (ComposerSprintSeedNormalizer), mxy.tasks.ChatAliasStore (ChatAliasStore), mxy.tasks.EmacsPromptExtractor (EmacsPromptExtractor), mxy.tasks.BridgeSecurityGateInspector (BridgeSecurityGateInspector), mxy.tasks.ExecRunner (ExecRunner)
@@ -302,7 +302,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - coalesce_discovery_probe_response(cls, paths: WorkspacePaths, probe_res: Dict[str, Any], read_specs: Sequence[str], gear_tag: str = '[HIGH]', probe_round: Optional[int] = None, turn_number: Optional[Any] = None, scope_hint: Optional[str] = None, threshold_bytes: Optional[int] = None, bridge_cls: Any = None, file_pad_id: Optional[Any] = None) -> Optional[Tuple[int, Dict[str, Any]]] - Coalesce sibling [READ] + [PROBE] into one discovery pack.
   - execute_read_files_request(cls, paths: WorkspacePaths, raw_files: Any = None, raw_text: Optional[str] = None, verbose: Optional[bool] = None, bridge_cls: Any = None, is_text_file_fn: Optional[Callable[[Path], bool]] = None, turn_number: Optional[Any] = None, chat_scope: Optional[str] = None, session_id: Optional[str] = None, pack_result: bool = True, file_pad_id: Optional[Any] = None) -> Tuple[int, Dict[str, Any]] - Validate 1..24 workspace paths or slices and return results.
 
-### tasks/lib/python/mxy/tasks/BridgeRequestLogFormatter.py (334 lines, 12,046 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeRequestLogFormatter.py))
+### tasks/lib/python/mxy/tasks/BridgeRequestLogFormatter.py (356 lines, 12,975 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeRequestLogFormatter.py))
 
 - Summary: Request-tagged a..Z| stdout multiplexer and START/DONE banner formatter.
 - Class BridgeRequestLogFormatter - Multiplexes bridge, REPL, probe, exec, and test stdout with a..Z| tags.
@@ -312,6 +312,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - reset_state(cls, start_seq: int = 0, restore_stdout: bool = False) -> None - Reset sequence counter, active context, and optional stdout wrapper.
   - get_active_context(cls) -> Optional[Dict[str, Any]] - Return active request logging context dict for current flow, or None.
   - format_banner(cls, phase: str, seq: int, letter: str, action: str, detail: str = '', duration_sec: Optional[float] = None) -> str - Format a single-line '[gemclaw-req #N {letter} PHASE ...]' banner.
+  - is_idle_queue_request(cls, route: str, body: Optional[Dict[str, Any]] = None, status_code: Optional[int] = None, payload: Optional[Dict[str, Any]] = None) -> bool - Return True when a queue route request is an idle peek or empty claim.
   - install_stdout(cls, stream: Optional[Any] = None) -> 'BridgeRequestLogFormatter' - Idempotently wrap sys.stdout (or explicit stream) for multiplexing.
   - begin_scope(cls, action: str, detail: str = '', stream: Optional[Any] = None, emit_banners: bool = True, inherit_existing: bool = True, bind_context: bool = True) -> Dict[str, Any] - Start or inherit a request logging scope and emit optional START.
   - end_scope(cls, ctx: Optional[Dict[str, Any]], status: str = '', detail: str = '') -> Optional[str] - Flush buffered lines, restore context, and emit idempotent DONE.
@@ -949,7 +950,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - verify_workspace(self, project_names: Optional[Sequence[str]] = None, require_project_gitignores: bool = True, present_only: bool = False) -> Dict[str, Any] - Verify .gitignore coverage, unmasked sources, and stray prompts.
   - format_report(cls, result: Dict[str, Any]) -> str - Render a concise human- and CI-readable verification summary.
 
-### tasks/lib/python/mxy/tasks/HodoBridgeHandler.py (632 lines, 39,810 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestHodoBridgeHandler.py))
+### tasks/lib/python/mxy/tasks/HodoBridgeHandler.py (632 lines, 39,876 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestHodoBridgeHandler.py))
 
 - Summary: Sandboxed localhost HTTP companion bridge (v1.13.5) for gemx auto-ingest, quarantine, probes, & sprints.
 - WMC Imports: mxy.core.workspace.AtomicFileWriter (AtomicFileWriter), mxy.core.workspace.VendorSyncEngine (VendorSyncEngine), mxy.tasks.BridgeDiagnosticsAndProbeRoutes (BridgeDiagnosticsAndProbeRoutes), mxy.tasks.BridgeEmailService (BridgeEmailService), mxy.tasks.BridgeIngestAndQuarantineRoutes (BridgeIngestAndQuarantineRoutes), mxy.tasks.BridgePackAndWorkspaceRoutes (BridgePackAndWorkspaceRoutes), mxy.tasks.BridgeRawFileService (BridgeRawFileService), mxy.tasks.BridgeRuntimeCoordinator (BridgeRuntimeCoordinator), mxy.tasks.BridgeSecurityGateInspector (BridgeSecurityGateInspector), mxy.tasks.BridgeSprintAndSessionRoutes (BridgeSprintAndSessionRoutes), mxy.tasks.BridgeWorkspaceCatalog (BridgeWorkspaceCatalog), mxy.tasks.GeminiChatArchiveService (GeminiChatArchiveService), mxy.tasks.IssueBundleRecorder (IssueBundleRecorder), mxy.tasks.LeaseRegistry (LeaseRegistry), mxy.tasks.ProbeRunner (ProbeRunner), mxy.tasks.SeatbeltTestRunner (SeatbeltTestRunner), mxy.tasks.SprintStateLedger (SprintStateLedger), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.WorkspaceSessionBroker (WorkspaceSessionBroker), mxy.tasks.BridgeBatchPreflightInspector (BridgeBatchPreflightInspector), mxy.tasks.BridgeRequestLogFormatter (BridgeRequestLogFormatter), mxy.tasks.DaemonLogRotator (DaemonLogRotator), mxy.tasks.BridgeInteractiveRepl (BridgeInteractiveRepl), mxy.tasks.CapabilityDiscoveryService (CapabilityDiscoveryService), mxy.tasks.BridgePromptsCatalogRoute (BridgePromptsCatalogRoute), mxy.tasks.BridgeComposerQueueService (BridgeComposerQueueService)
@@ -1684,12 +1685,12 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - read_disk_gemx_version(self) -> Optional[str] - Read the current on-disk GemX version string from gemx/manifest.json.
   - inspect_versions(self, running_bridge_version: str) -> Dict[str, Optional[str]] - Return running bridge version alongside live todo, bridge, and GemX disk versions.
 
-### tasks/lib/python/mxy/tasks/SeatbeltTestRunner.py (537 lines, 31,158 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSeatbeltTestRunner.py))
+### tasks/lib/python/mxy/tasks/SeatbeltTestRunner.py (570 lines, 32,634 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSeatbeltTestRunner.py))
 
 - Summary: Kernel-jailed macOS Seatbelt unit-test & static-verifier runner for HodoBridgeHandler.
 - WMC Imports: mxy.core (workspace), mxy.tasks.TestLineFormatter (TestLineFormatter), mxy.tasks.ProjectTestShardRunner (ProjectTestShardRunner)
 - Class SeatbeltTestRunner - Runs tasks/bin/run_tests.py and fast static verifiers inside a read-only Seatbelt jail.
-  - __init__(self, paths: WorkspacePaths, sandbox_bin: Optional[Path] = None, allow_unsandboxed_fallback: Optional[bool] = None, run_cmd: Optional[Callable[..., subprocess.CompletedProcess]] = None, os_adapter: Optional[OsPlatformAdapter] = None) -> None - Bind WorkspacePaths, sandbox binary, subprocess seam, and OsPlatformAdapter.
+  - __init__(self, paths: WorkspacePaths, sandbox_bin: Optional[Path] = None, allow_unsandboxed_fallback: Optional[bool] = None, run_cmd: Optional[Callable[..., subprocess.CompletedProcess]] = None, os_adapter: Optional[OsPlatformAdapter] = None, venv_sync: Optional[Any] = None) -> None - Bind WorkspacePaths, sandbox binary, subprocess seam, and OsPlatformAdapter.
   - resolve_target_projects(self, target_projects: Optional[Sequence[str]] = None, all_projects: bool = False) -> List[str] - Resolve ordered formal testable project names under projects_root.
   - build_test_env(tmp_dir: Path, seatbelt_active: bool = True, extra_pythonpaths: Optional[Sequence[str]] = None, os_adapter: Optional[OsPlatformAdapter] = None) -> Dict[str, str] - Construct clean test environment isolated to tmp_dir for TMPDIR and caches.
   - build_static_check_specs(self, projects_scope: Sequence[str], all_projects: bool = False, env_path: Optional[str] = None, changed_files: Optional[Sequence[str]] = None, skip_oo_granularity: bool = False) -> List[Dict[str, Any]] - Build ordered static-verifier specs for touched projects.
@@ -1919,7 +1920,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - apply_queue_op(cls, op: str, batches: List[Dict[str, Any]], cur_idx: int, raw_insert: Iterable[Any], normalize_batch_fn: Callable[..., Dict[str, Any]], ensure_baseline_fn: Callable[..., None]) -> List[Dict[str, Any]] - Apply insert_next, append, or replace_remaining without duplicating batch IDs.
   - apply_to_ledger(cls, ledger_mgr: Any, ledger: Dict[str, Any], update_payload: Mapping[str, Any]) -> Dict[str, Any] - Mutate ledger batches and manual_actions in place for update_payload and return ledger.
 
-### tasks/lib/python/mxy/tasks/StaticCheckSpecBuilder.py (270 lines, 16,213 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestStaticCheckSpecBuilder.py))
+### tasks/lib/python/mxy/tasks/StaticCheckSpecBuilder.py (289 lines, 17,331 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestStaticCheckSpecBuilder.py))
 
 - Summary: Static-verifier spec builder, outcome folder, & run-meta collaborator.
 - Class StaticCheckSpecBuilder - Builds ordered static-verifier specs, folds outcomes, & resolves scopes.
@@ -2153,6 +2154,64 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - verifyStagedPaths(self, rel_paths: Sequence[str], deleted_paths: Sequence[str] = (), content_by_rel: Optional[Mapping[str, bytes]] = None, verifier: Optional[GitignoreHygieneVerifier] = None) -> Dict[str, Any] - Run gitignore hygiene, path policy, size cap, and secret/PII scans.
   - buildCommitMessage(cls, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, staged_paths: Sequence[str] = (), deleted_paths: Sequence[str] = (), test_receipt: Optional[Mapping[str, Any]] = None) -> str - Synthesize structured commit message with scope, batches, and tests.
 
+### tasks/lib/python/mxy/tasks/WorkBacklogSplitter.py (533 lines, 19,877 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkBacklogSplitter.py))
+
+- Summary: Transactional lossless splitter from WORK_BACKLOG.md into work cards.
+- WMC Imports: mxy.core (workspace)
+- Class WorkBacklogSplitter - Splits WORK_BACKLOG.md Sprint and Work Item sections into active cards.
+  - __init__(self, projects_root: Optional[Path | str] = None, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind zero-CWD workspace root, optional source backlog, and work dir.
+  - resolveSourcePath(self, source_path: Optional[Path | str] = None) -> Path - Resolve config/local/WORK_BACKLOG.md falling back to config/.
+  - resolveWorkDir(self, work_dir: Optional[Path | str] = None) -> Path - Resolve target work directory defaulting to config/local/work.
+  - parseBacklog(cls, raw_text: str) -> List[Dict[str, Any]] - Parse Sprint and Work Item sections preserving 100% of body prose.
+  - loadSplitState(self, work_dir: Path) -> Dict[str, Any] - Load persisted split receipt state from .split_state.json.
+  - planSplit(self, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, force: bool = False) -> Dict[str, Any] - Parse backlog and compute transactional create/update/skip plan.
+  - split(self, mode: str = 'dry-run', force: bool = False, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Execute backlog split in dry-run, stage, or commit mode.
+
+### tasks/lib/python/mxy/tasks/WorkCardCodec.py (347 lines, 12,720 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardCodec.py))
+
+- Summary: Stdlib-only YAML frontmatter codec and bucket resolver for work cards.
+- Class WorkCardCodec - Parses, serializes, routes, and hashes lossless Markdown work cards.
+  - normalizeLf(text: str) -> str - Convert CRLF and lone CR line endings to canonical LF.
+  - computeSha256(cls, text: str) -> str - Return 64-char lowercase hex SHA-256 of LF-normalized UTF-8 text.
+  - normalizeId(cls, raw_id: str) -> str - Validate and normalize a safe work-card identifier token.
+  - normalizeProject(cls, raw_project: str) -> str - Normalize a project slug and map legacy aliases to canonical names.
+  - normalizeProjects(cls, raw_projects: Optional[Sequence[str] | str]) -> List[str] - Normalize and deduplicate project slugs while preserving order.
+  - normalizeDeps(cls, raw_after: Optional[Sequence[str] | str]) -> List[str] - Normalize and deduplicate prerequisite work IDs in order.
+  - normalizeMeta(cls, raw_meta: Mapping[str, Any]) -> Dict[str, Any] - Normalize work card frontmatter fields into canonical types.
+  - resolveBucketRelPath(cls, work_id: str, target_projects: Optional[Sequence[str] | str] = ()) -> str - Resolve canonical active/<project|general>/<ID>.md relative path.
+  - renderFrontmatter(cls, meta: Mapping[str, Any]) -> str - Serialize normalized metadata dictionary into YAML frontmatter.
+  - computeCardHash(cls, meta: Mapping[str, Any], body: str) -> str - Hash canonical frontmatter (excluding split_sha256) plus body.
+  - renderCard(cls, meta: Mapping[str, Any], body: str, include_split_sha: bool = False) -> str - Render YAML frontmatter plus verbatim LF-normalized body prose.
+  - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
+
+### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (481 lines, 17,993 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
+
+- Summary: Deterministic WORK_INDEX.md compiler and priority-weighted wave solver.
+- WMC Imports: mxy.core (workspace)
+- Class WorkIndexCompiler - Scans work cards, compiles WORK_INDEX.md, and solves N-slot waves.
+  - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind zero-CWD workspace paths and optional work directory override.
+  - resolveWorkDir(self, work_dir: Optional[Path | str] = None) -> Path - Resolve work portfolio root defaulting to config/local/work.
+  - priorityWeight(cls, raw_priority: Any) -> int - Map priority token or positive integer string to numeric weight.
+  - expandLockScopes(cls, target_projects: Optional[Sequence[str] | str]) -> List[str] - Expand target projects into sorted mutex lock scopes.
+  - scanCards(self, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Scan active/, completed/, and done/ card trees under work_dir.
+  - evaluateReadiness(cls, active_cards: Sequence[Mapping[str, Any]], completed_ids: Iterable[str] = ()) -> List[Dict[str, Any]] - Annotate active cards with readiness state and missing blockers.
+  - solveWave(cls, ready_cards: Sequence[Mapping[str, Any]], slots: int = DEFAULT_SLOTS, exclude_ids: Iterable[str] = ()) -> Dict[str, Any] - Compute up to slots mutually lock-disjoint ready cards.
+  - selectNextWave(self, slots: int = DEFAULT_SLOTS, work_dir: Optional[Path | str] = None, exclude_ids: Iterable[str] = ()) -> Dict[str, Any] - Scan work_dir and solve the next N-slot mutually disjoint wave.
+  - renderIndexMarkdown(cls, scan_result: Mapping[str, Any], wave_result: Optional[Mapping[str, Any]] = None) -> str - Render a concise, token-lean, zero-backtick WORK_INDEX.md overview.
+  - compileIndex(self, work_dir: Optional[Path | str] = None, output_path: Optional[Path | str] = None, write: bool = True, slots: int = DEFAULT_SLOTS) -> Dict[str, Any] - Scan active cards, solve top wave, and compile WORK_INDEX.md.
+
+### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (344 lines, 12,738 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
+
+- Summary: Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves.
+- Class WorkPortfolioCli - Implements split, index, and next subcommands for mxy work.
+  - __init__(self, projects_root: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind zero-CWD workspace root and optional environment seam.
+  - buildParser(cls) -> argparse.ArgumentParser - Build backtick-free argparse parser for mxy work subcommands.
+  - formatSplitReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII summary for split results.
+  - formatIndexReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII receipt for index compilation.
+  - formatWaveReport(cls, result: Mapping[str, Any]) -> str - Format a single-screen ASCII table for selected wave slots.
+  - execute(self, args: argparse.Namespace, stdout: Optional[Any] = None, stderr: Optional[Any] = None) -> int - Dispatch parsed subcommand and emit human or JSON output.
+  - runCli(cls, argv: Optional[Sequence[str]] = None, stdout: Optional[Any] = None, stderr: Optional[Any] = None, environ: Optional[Mapping[str, str]] = None) -> int - Parse argv and execute mxy work CLI returning POSIX exit code.
+
 ### tasks/lib/python/mxy/tasks/WorkspaceCliIndex.py (409 lines, 16,507 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceCliIndex.py))
 
 - Summary: Parser and command resolver for WORKSPACE_CLI.md wrappers and Make targets.
@@ -2199,7 +2258,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - render_project_section(self, project_name: str) -> List[str] - Render compact zero-elision interface lines for one formal project.
   - render_workspace_interface(self, project_names: Sequence[str]) -> str - Render the complete compacted WORKSPACE_INTERFACE.md router.
 
-### tasks/lib/python/mxy/tasks/WorkspacePaths.py (724 lines, 33,770 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspacePaths.py) | Frozen Monolith: 0 net growth (ratchet <= 788L))
+### tasks/lib/python/mxy/tasks/WorkspacePaths.py (723 lines, 34,000 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspacePaths.py) | Frozen Monolith: 0 net growth (ratchet <= 788L))
 
 - Summary: Zero-CWD workspace path resolver, @bundle shorthand expander, and [FILE:...] sandbox.
 - WMC Imports: mxy.core (workspace), mxy.tasks.GeminiChatArchiveService (GeminiChatArchiveService)
@@ -2257,8 +2316,8 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - expand_attach_shorthand(self, raw_token: str) -> Tuple[Optional[str], Optional[str], Optional[str]] - Expand @bundle:proj, @bundle_all:proj, @data:proj, @issue:latest, or @chat:id.
   - sanitize_pack_filename(cls, raw_name: Optional[str], default_name: str = 'attach_pack.txt') -> Tuple[Optional[str], Optional[str]] - Validate and normalize a leaf pack filename for tasks/data/.packs/.
   - remap_legacy_rel_path(self, rel_clean: str) -> Tuple[str, bool] - Remap deprecated pre-migration and versioned sim_*_v[N] relative paths.
-  - resolve_safe_file_target(self, raw_rel_path: str) -> Tuple[Optional[Path], Optional[str]] - Validate and resolve [FILE:rel/path] inside root or metaxy/bin.
-  - format_rel(self, path: Path) -> str - Format path relative to projects_root or metaxy/bin mount.
+  - resolve_safe_file_target(self, raw_rel_path: str) -> Tuple[Optional[Path], Optional[str]] - Validate and resolve [FILE:rel/path] inside root, overlay, or metaxy/bin.
+  - format_rel(self, path: Path) -> str - Format path relative to projects_root, local overlay, or metaxy/bin.
 
 ### tasks/lib/python/mxy/tasks/WorkspaceSessionBroker.py (733 lines, 36,486 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceSessionBroker.py))
 

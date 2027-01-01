@@ -76,7 +76,7 @@ class StaticCheckSpecBuilder:
         all_projects: bool,
         skip_oo_granularity: bool,
     ) -> None:
-        """Append gitignore_hygiene, prompt_dry, and oo_granularity verifier specs."""
+        """Append gitignore, prompt_dry, oo_granularity, and dependency specs."""
         gi_scope = [] if all_projects else list(dict.fromkeys(p.split("/", 1)[0] for p in ordered_scope if p.split("/", 1)[0]))
         gi_script = root / "tasks" / "lib" / "python" / "mxy" / "tasks" / "GitignoreHygieneVerifier.py"
         has_gi = any(f == ".gitignore" or (f.endswith(("/.gitignore", "GitignoreHygieneVerifier.py")) and (not gi_scope or f.split("/", 1)[0] in gi_scope)) for f in norm_changed)
@@ -102,6 +102,25 @@ class StaticCheckSpecBuilder:
                 oo_argv.extend(code_scope)
                 owner_proj, lbl_tail = (code_scope[0] if len(code_scope) == 1 else "tasks"), " ".join(code_scope)
             specs.append({"id": "oo_granularity", "project": owner_proj, "label": f"OoGranularityVerifier.py {lbl_tail}".strip(), "argv": oo_argv})
+        dep_script = root / "core" / "lib" / "python" / "mxy" / "core" / "workspace" / "DependencyHygieneVerifier.py"
+        dep_changed = [
+            f for f in norm_changed
+            if f.endswith(".py")
+            and f.split("/", 1)[0] in set(code_scope)
+            and len(f.split("/", 2)) >= 3
+            and f.split("/", 2)[1] in ("lib", "bin")
+        ]
+        if dep_script.is_file() and (all_projects or (bool(code_scope) and (not norm_changed or bool(dep_changed)))):
+            dep_argv = [sys.executable, str(dep_script), "--projects-root", str(root)]
+            if all_projects:
+                dep_proj, dep_lbl = "core", "DependencyHygieneVerifier.py"
+            else:
+                if dep_changed:
+                    dep_argv.extend(["--files", ",".join(dep_changed)])
+                dep_argv.extend(code_scope)
+                dep_proj = code_scope[0] if len(code_scope) == 1 else "core"
+                dep_lbl = f"DependencyHygieneVerifier.py {' '.join(code_scope)}".strip()
+            specs.append({"id": "dependency_hygiene", "project": dep_proj, "label": dep_lbl, "argv": dep_argv})
 
     @staticmethod
     def foldOutcome(

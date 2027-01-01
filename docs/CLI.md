@@ -26,6 +26,9 @@ Auto-generated Zero-CWD CLI and Make target index for tasks.
 - **make -C tasks gcal** - Sync scheduled open tasks to dedicated secondary Google Calendar
 - **make -C tasks gcal-dry** - Dry-run Google Calendar sync for open tasks and domain ticklers
 - **make -C tasks normalize-addendum** - Normalize symbolic delta tags inside hcip_master_v[N]_addendum.md
+- **make -C tasks work-split-dry** - Dry-run transactional split of WORK_BACKLOG.md into active work cards
+- **make -C tasks work-index** - Compile active work cards into token-lean WORK_INDEX.md
+- **make -C tasks work-next** - Solve and print top 4 mutually lock-disjoint ready work cards
 - **Inherited (.Makefile.inherit):** help, test, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
 
 ## 2. CLI Entrypoints (bin/)
@@ -344,6 +347,11 @@ Auto-generated Zero-CWD CLI and Make target index for tasks.
   - **logs** - Print bounded daemon log tails or transaction-grouped regex search.
   - **supervise-audio** - Supervise audiox prep_interview_audio.py --serve with mtime auto-reload.
 
+### tasks/bin/mxy_work.py
+
+- **Summary:** Zero-CWD CLI for work backlog splitting, WORK_INDEX.md, and wave solving.
+- **Invoke:** python3 tasks/bin/mxy_work.py
+
 ### tasks/bin/net_doctor.py
 
 - **Summary:** Zero-CWD CLI for VPN/Tailscale coexistence diagnostics, PAC, and TRAMP config.
@@ -374,6 +382,7 @@ Auto-generated Zero-CWD CLI and Make target index for tasks.
   - --sort-classes - Buffer worker stdout and flush classes in deterministic alphabetical order
   - --no-banner - Suppress trailing 80-col PASS/FAIL summary banner (used by parent harness)
   - --no-log - Do not overwrite tasks/data/last_test_output.txt and last_test_run.json
+  - --no-env-sync - Skip stamp-gated .venv uv/pip requirements sync before running tests
 
 ### tasks/bin/scan_workspace.py
 

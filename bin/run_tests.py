@@ -227,6 +227,11 @@ def buildArgumentParser() -> argparse.ArgumentParser:
         action="store_true",
         help="Do not overwrite tasks/data/last_test_output.txt and last_test_run.json",
     )
+    ap.add_argument(
+        "--no-env-sync",
+        action="store_true",
+        help="Skip stamp-gated .venv uv/pip requirements sync before running tests",
+    )
     return ap
 
 
@@ -287,6 +292,22 @@ def executeProjectSpecs(
     return overall_ok, ran_projects, failed_projects
 
 
+def ensureWorkspaceEnvSynced(
+    projects_root: Path, skip_sync: bool = False
+) -> Optional[str]:
+    """Re-sync .venv when requirements.stamp mismatches outside Seatbelt."""
+    if skip_sync or os.environ.get("WMC_SEATBELT_ACTIVE") == "1":
+        return None
+    try:
+        from mxy.core import workspace as core_workspace
+    except ImportError:
+        return None
+    eng = core_workspace.VenvSyncEngine(projects_root=projects_root)
+    res = eng.ensureSynced(create_if_missing=False)
+    if not res.get("ok"):
+        return str(res.get("error") or "Pre-test .venv requirements sync failed.")
+    return None
+
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Parse CLI flags, resolve targets, run test suites, and save logs."""
     args = buildArgumentParser().parse_args(list(argv) if argv is not None else None)
@@ -303,6 +324,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if args.projects_root
         else PROJECTS_ROOT_DEFAULT.resolve()
     )
+    sync_err = ensureWorkspaceEnvSynced(
+        projects_root, skip_sync=bool(args.no_env_sync)
+    )
+    if sync_err:
+        sys.stderr.write(f"[ERROR] {sync_err}\n")
+        sys.exit(1)
     paths = tasks.WorkspacePaths(projects_root=projects_root)
     explicit_projects = list(args.projects) if args.projects else []
     affected_notices: List[str] = []

@@ -137,8 +137,25 @@ class BridgeComposerQueueService:
             "tabs_updated_at": str(raw.get("tabs_updated_at") or ""),
         }
 
+    @classmethod
+    def _strip_terminal_file_contents(cls, items: Sequence[Dict[str, Any]]) -> None:
+        """Strip inline file_specs[*].content strings on terminal queue items."""
+        for it in items:
+            if not isinstance(it, dict) or it.get("status") not in cls.TERMINAL_STATUSES:
+                continue
+            raw_specs = it.get("file_specs")
+            if not isinstance(raw_specs, list):
+                continue
+            it["file_specs"] = [
+                {k: v for k, v in sp.items() if k != "content"}
+                if isinstance(sp, dict) and isinstance(sp.get("content"), str)
+                else sp
+                for sp in raw_specs
+            ]
+
     def _save_unlocked(self, state: Dict[str, Any]) -> None:
         items: List[Dict[str, Any]] = state.get("items") or []
+        self._strip_terminal_file_contents(items)
         if len(items) > self.MAX_RETAINED_ITEMS:
             active = [
                 it for it in items if it.get("status") not in self.TERMINAL_STATUSES
@@ -437,7 +454,7 @@ class BridgeComposerQueueService:
             for tb in open_tabs:
                 if str(tb.get("tab_id") if "tab_id" in tb else tb.get("id")) == str(want_tab):
                     return True, want_tab
-            if not (item.get("target_alias") and want_scope):
+            if not want_scope:
                 return False, None
         if want_scope:
             if open_tabs is None:
