@@ -99,6 +99,38 @@ class TestWorkBacklogSplitter(unittest.TestCase):
         self.assertEqual(second["rel_path"], "active/general/BETA-2.md")
         self.assertFalse("Trailing appendix" in second["body"])
 
+    def test_parseBacklog_hyphen(self) -> None:
+        """Extract full hyphenated work IDs before parens, colons, or em-dash."""
+        backlog = (
+            "### Sprint AGENT-3LANE (Modality: interactive_chat, Priority: P0): "
+            "Three-Lane Agent Architecture\n"
+            "- Target Projects: metaclaw, root Makefile\n\n"
+            "Body A.\n\n"
+            "### Work Item HCIP-SIM-V2\u2014Thermal Model Update\n"
+            "- Target Projects: hcip_sim\n\n"
+            "Body B.\n\n"
+            "### Sprint METAXY-LOCAL-VAULT (Modality: sprint)\n"
+            "- Goal: Carve out local vault\n"
+            "- Target Projects: hostmon\n"
+        )
+        cards = WorkBacklogSplitter.parseBacklog(backlog)
+        self.assertEqual(
+            [c["id"] for c in cards],
+            ["AGENT-3LANE", "HCIP-SIM-V2", "METAXY-LOCAL-VAULT"],
+        )
+        self.assertEqual(cards[0]["meta"]["title"], "Three-Lane Agent Architecture")
+        self.assertEqual(cards[0]["meta"]["modality"], "interactive_chat")
+        self.assertEqual(cards[0]["meta"]["priority"], "P0")
+        self.assertEqual(cards[0]["meta"]["target_projects"], ["agent"])
+        self.assertEqual(cards[0]["rel_path"], "active/agent/AGENT-3LANE.md")
+
+        self.assertEqual(cards[1]["meta"]["title"], "Thermal Model Update")
+        self.assertEqual(cards[1]["meta"]["target_projects"], ["hcip"])
+        self.assertEqual(cards[1]["rel_path"], "active/hcip/HCIP-SIM-V2.md")
+
+        self.assertEqual(cards[2]["meta"]["title"], "Carve out local vault")
+        self.assertEqual(cards[2]["meta"]["target_projects"], ["node"])
+
     def test_parseBacklog_duplicate(self) -> None:
         """Reject duplicate Sprint or Work Item IDs in the same backlog."""
         dup = "### Sprint DUP-1: A\nOne\n### Work Item DUP-1: B\nTwo\n"
@@ -109,7 +141,8 @@ class TestWorkBacklogSplitter(unittest.TestCase):
         """Strip parenthetical and connector prose from Target Projects and After."""
         prose_backlog = (
             "### Sprint PROSE-1: Lockstep Notes\n"
-            "- Target Projects: common, todo (lockstep version bump) + config/prompts\n"
+            "- Target Projects: common, todo (lockstep version bump) "
+            "+ config/prompts + root Makefile\n"
             "- After: BASE-1 (completed), BASE-2 (optional)\n"
             "\n"
             "Body stays untouched.\n"
@@ -162,6 +195,31 @@ class TestWorkBacklogSplitter(unittest.TestCase):
         second = self.splitter.split(mode="commit")
         self.assertEqual(second["counts"]["unchanged"], 2)
         self.assertEqual(second["written"], [])
+
+    def test_split_completed(self) -> None:
+        """Skip sections already archived in completed/ unless force=True."""
+        src = self.root / "config" / "local" / "WORK_BACKLOG.md"
+        src.write_text(
+            "### Sprint METAXY-LOCAL-VAULT: Vault Split\n"
+            "- Target Projects: core\n\nBody.\n",
+            encoding="utf-8",
+        )
+        done_p = (
+            self.root
+            / "config"
+            / "local"
+            / "work"
+            / "completed"
+            / "2026-12"
+            / "MXY-LOCAL-VAULT.md"
+        )
+        done_p.parent.mkdir(parents=True, exist_ok=True)
+        done_p.write_text("---\nid: MXY-LOCAL-VAULT\nstatus: completed\n---\n", encoding="utf-8")
+
+        res = self.splitter.split(mode="commit")
+        self.assertEqual(res["counts"]["unchanged"], 1)
+        self.assertEqual(res["items"][0]["reason"], "already_completed")
+        self.assertEqual(res["written"], [])
 
     def test_split_handEdited(self) -> None:
         """Protect hand-edited and newer cards unless force=True is passed."""

@@ -35,7 +35,7 @@ class WorkIndexCompiler:
         {"ready", "planned", "open", "queued", "backlog", "todo"}
     )
     DONE_STATUSES: frozenset = frozenset(
-        {"done", "completed", "complete", "closed"}
+        {"done", "completed", "complete", "closed", "superseded"}
     )
     IN_PROGRESS_STATUSES: frozenset = frozenset(
         {"active", "in_progress", "in-progress", "running"}
@@ -99,11 +99,8 @@ class WorkIndexCompiler:
         """Parse one Markdown work card file into a normalized descriptor."""
         raw_text = file_path.read_text(encoding="utf-8")
         raw_meta, body = WorkCardCodec.parseCard(raw_text)
-        seeded = dict(raw_meta)
-        if not seeded.get("id"):
-            seeded["id"] = file_path.stem
-        meta = WorkCardCodec.normalizeMeta(seeded)
         rel_path = file_path.relative_to(work_dir).as_posix()
+        meta = WorkCardCodec.inferMeta(raw_meta, body, rel_path=rel_path)
         return {
             "id": meta["id"],
             "title": meta["title"],
@@ -163,17 +160,25 @@ class WorkIndexCompiler:
         completed_ids: Iterable[str] = (),
     ) -> List[Dict[str, Any]]:
         """Annotate active cards with readiness state and missing blockers."""
-        done_set: Set[str] = set(completed_ids)
+        done_keys: Set[str] = set()
+        for cid in completed_ids:
+            done_keys.update(WorkCardCodec.canonicalIdKeys(str(cid or "")))
         for card in active_cards:
             if str(card.get("status") or "").lower() in cls.DONE_STATUSES:
-                done_set.add(str(card.get("id") or ""))
+                done_keys.update(
+                    WorkCardCodec.canonicalIdKeys(str(card.get("id") or ""))
+                )
 
         annotated: List[Dict[str, Any]] = []
         for raw in active_cards:
             card = dict(raw)
             status = str(card.get("status") or "").lower()
             deps = list(card.get("after") or [])
-            missing = [dep for dep in deps if dep not in done_set]
+            missing = [
+                dep
+                for dep in deps
+                if not (set(WorkCardCodec.canonicalIdKeys(dep)) & done_keys)
+            ]
             if status in cls.DONE_STATUSES:
                 state = "done"
             elif status in cls.IN_PROGRESS_STATUSES:

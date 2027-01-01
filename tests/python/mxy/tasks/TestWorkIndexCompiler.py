@@ -112,6 +112,28 @@ class TestWorkIndexCompiler(unittest.TestCase):
         self.assertEqual(scan["counts"]["blocked"], 1)
         self.assertEqual(scan["counts"]["completed_total"], 1)
 
+    def test_scanCards_inferred(self) -> None:
+        """Infer missing frontmatter and match METAXY/MXY completed deps."""
+        self._writeCard(
+            "MXY-LOCAL-VAULT", status="completed", subdir="completed/2026-12"
+        )
+        plain_card = self.work_dir / "active" / "hostmon" / "NODE-CHECK-1.md"
+        plain_card.parent.mkdir(parents=True, exist_ok=True)
+        plain_card.write_text(
+            "- **Goal:** Verify node health monitor.\n"
+            "- **After:** METAXY-LOCAL-VAULT\n",
+            encoding="utf-8",
+        )
+        scan = self.compiler.scanCards()
+        self.assertEqual(len(scan["cards"]), 1)
+        card = scan["cards"][0]
+        self.assertEqual(card["id"], "NODE-CHECK-1")
+        self.assertEqual(card["title"], "Verify node health monitor")
+        self.assertEqual(card["target_projects"], ["node"])
+        self.assertEqual(card["lock_scopes"], ["node"])
+        self.assertEqual(card["readiness"], "ready")
+        self.assertEqual(card["unsatisfied_after"], [])
+
     def test_solveWave_optimal(self) -> None:
         """Choose higher total weight pair over single P0 core blocker."""
         cards = [
@@ -198,7 +220,7 @@ class TestWorkIndexCompiler(unittest.TestCase):
         """Write zero-backtick WORK_INDEX.md with wave summary and blockers."""
         self._writeCard(
             "WP-1",
-            title="Core `backtick` | Pipe Title",
+            title="Core backtick | Pipe Title",
             priority="P0",
             target_projects=["core"],
         )

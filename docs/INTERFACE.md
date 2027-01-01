@@ -2154,7 +2154,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - verifyStagedPaths(self, rel_paths: Sequence[str], deleted_paths: Sequence[str] = (), content_by_rel: Optional[Mapping[str, bytes]] = None, verifier: Optional[GitignoreHygieneVerifier] = None) -> Dict[str, Any] - Run gitignore hygiene, path policy, size cap, and secret/PII scans.
   - buildCommitMessage(cls, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, staged_paths: Sequence[str] = (), deleted_paths: Sequence[str] = (), test_receipt: Optional[Mapping[str, Any]] = None) -> str - Synthesize structured commit message with scope, batches, and tests.
 
-### tasks/lib/python/mxy/tasks/WorkBacklogSplitter.py (533 lines, 19,877 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkBacklogSplitter.py))
+### tasks/lib/python/mxy/tasks/WorkBacklogSplitter.py (543 lines, 20,892 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkBacklogSplitter.py))
 
 - Summary: Transactional lossless splitter from WORK_BACKLOG.md into work cards.
 - WMC Imports: mxy.core (workspace)
@@ -2167,7 +2167,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - planSplit(self, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, force: bool = False) -> Dict[str, Any] - Parse backlog and compute transactional create/update/skip plan.
   - split(self, mode: str = 'dry-run', force: bool = False, source_path: Optional[Path | str] = None, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Execute backlog split in dry-run, stage, or commit mode.
 
-### tasks/lib/python/mxy/tasks/WorkCardCodec.py (347 lines, 12,720 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardCodec.py))
+### tasks/lib/python/mxy/tasks/WorkCardCodec.py (621 lines, 22,669 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardCodec.py))
 
 - Summary: Stdlib-only YAML frontmatter codec and bucket resolver for work cards.
 - Class WorkCardCodec - Parses, serializes, routes, and hashes lossless Markdown work cards.
@@ -2176,6 +2176,8 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - normalizeId(cls, raw_id: str) -> str - Validate and normalize a safe work-card identifier token.
   - normalizeProject(cls, raw_project: str) -> str - Normalize a project slug and map legacy aliases to canonical names.
   - normalizeProjects(cls, raw_projects: Optional[Sequence[str] | str]) -> List[str] - Normalize and deduplicate project slugs while preserving order.
+  - extractProjectsFromProse(cls, raw_val: str) -> List[str] - Extract canonical known project slugs from prose ignoring noise.
+  - canonicalIdKeys(cls, raw_id: str) -> Tuple[str, ...] - Return normalized match keys equating METAXY- and MXY- prefixes.
   - normalizeDeps(cls, raw_after: Optional[Sequence[str] | str]) -> List[str] - Normalize and deduplicate prerequisite work IDs in order.
   - normalizeMeta(cls, raw_meta: Mapping[str, Any]) -> Dict[str, Any] - Normalize work card frontmatter fields into canonical types.
   - resolveBucketRelPath(cls, work_id: str, target_projects: Optional[Sequence[str] | str] = ()) -> str - Resolve canonical active/<project|general>/<ID>.md relative path.
@@ -2183,8 +2185,25 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - computeCardHash(cls, meta: Mapping[str, Any], body: str) -> str - Hash canonical frontmatter (excluding split_sha256) plus body.
   - renderCard(cls, meta: Mapping[str, Any], body: str, include_split_sha: bool = False) -> str - Render YAML frontmatter plus verbatim LF-normalized body prose.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
+  - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
-### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (481 lines, 17,993 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
+### tasks/lib/python/mxy/tasks/WorkCardReconciler.py (461 lines, 18,308 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardReconciler.py))
+
+- Summary: Reconciles active work cards against completed sprints and ledgers.
+- WMC Imports: mxy.core (workspace)
+- Class WorkCardReconciler - Moves completed or superseded active work cards into completed/YYYY-MM/.
+  - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None, clock_fn: Optional[Callable[[], datetime]] = None) -> None - Bind zero-CWD workspace paths, optional overrides, and clock seam.
+  - resolveWorkDir(self, work_dir: Optional[Path | str] = None) -> Path - Resolve work portfolio root defaulting to config/local/work.
+  - resolveSprintsDir(self, sprints_dir: Optional[Path | str] = None) -> Path - Resolve SprintStateLedger directory defaulting to tasks/data/sprints.
+  - resolveCompletedDoc(self, completed_doc: Optional[Path | str] = None) -> Path - Resolve config/local/WORK_COMPLETED.md falling back to config/.
+  - extractMonth(cls, raw_text: Any, fallback_month: str) -> str - Extract leading YYYY-MM month token from raw_text or use fallback.
+  - collectLedgerEvidence(self, sprints_dir: Optional[Path | str] = None) -> Dict[str, Dict[str, Any]] - Scan SprintStateLedger JSON files for COMPLETED and SUPERSEDED IDs.
+  - parseCompletedDoc(cls, raw_text: str, fallback_month: str = '') -> Dict[str, Dict[str, Any]] - Parse WORK_COMPLETED.md headings, checkboxes, and tables safely.
+  - collectEvidence(self, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Tuple[Dict[str, Dict[str, Any]], Path, Path] - Merge explicit --complete IDs, SprintStateLedger, and completed doc.
+  - planReconcile(self, work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Dict[str, Any] - Cross-check active cards against completion sources without writing.
+  - reconcile(self, mode: str = 'dry-run', work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Dict[str, Any] - Execute completed-card reconciliation in dry-run or commit mode.
+
+### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (486 lines, 18,194 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
 
 - Summary: Deterministic WORK_INDEX.md compiler and priority-weighted wave solver.
 - WMC Imports: mxy.core (workspace)
@@ -2200,7 +2219,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - renderIndexMarkdown(cls, scan_result: Mapping[str, Any], wave_result: Optional[Mapping[str, Any]] = None) -> str - Render a concise, token-lean, zero-backtick WORK_INDEX.md overview.
   - compileIndex(self, work_dir: Optional[Path | str] = None, output_path: Optional[Path | str] = None, write: bool = True, slots: int = DEFAULT_SLOTS) -> Dict[str, Any] - Scan active cards, solve top wave, and compile WORK_INDEX.md.
 
-### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (344 lines, 12,738 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
+### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (452 lines, 16,880 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
 
 - Summary: Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves.
 - Class WorkPortfolioCli - Implements split, index, and next subcommands for mxy work.
@@ -2209,6 +2228,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - formatSplitReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII summary for split results.
   - formatIndexReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII receipt for index compilation.
   - formatWaveReport(cls, result: Mapping[str, Any]) -> str - Format a single-screen ASCII table for selected wave slots.
+  - formatReconcileReport(cls, result: Mapping[str, Any]) -> str - Format a concise ASCII summary for completed-card reconciliation.
   - execute(self, args: argparse.Namespace, stdout: Optional[Any] = None, stderr: Optional[Any] = None) -> int - Dispatch parsed subcommand and emit human or JSON output.
   - runCli(cls, argv: Optional[Sequence[str]] = None, stdout: Optional[Any] = None, stderr: Optional[Any] = None, environ: Optional[Mapping[str, str]] = None) -> int - Parse argv and execute mxy work CLI returning POSIX exit code.
 

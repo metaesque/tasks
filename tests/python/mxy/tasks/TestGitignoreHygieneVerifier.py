@@ -54,6 +54,21 @@ class TestGitignoreHygieneVerifier(unittest.TestCase):
         self.assertTrue("check-prompts:" in root_mk)
         self.assertTrue("verify: check-core check-prompts test" in root_mk)
 
+    def test_check_ignored_paths_work(self) -> None:
+        """Ignore /config/WORK_INDEX.md and /config/work/ while unmasking prompts."""
+        verifier = GitignoreHygieneVerifier(PROJECTS_ROOT)
+        probes = [
+            "config/WORK_INDEX.md",
+            "config/work/active/tasks/WP-1.md",
+            "config/work/completed/2026-12/WP-0.md",
+            "config/prompts/sprint_plan.md",
+        ]
+        ignored = verifier.check_ignored_paths(probes)
+        self.assertIn("config/WORK_INDEX.md", ignored)
+        self.assertIn("config/work/active/tasks/WP-1.md", ignored)
+        self.assertIn("config/work/completed/2026-12/WP-0.md", ignored)
+        self.assertNotIn("config/prompts/sprint_plan.md", ignored)
+
     def test_verify_workspace_detects_missing_secret_rule(self) -> None:
         """Detect unignored secret and transient paths when rules are absent."""
         with tempfile.TemporaryDirectory() as td:

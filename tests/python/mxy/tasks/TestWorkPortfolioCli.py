@@ -46,7 +46,7 @@ Blocked until W-CORE finishes.
 
 
 class TestWorkPortfolioCli(unittest.TestCase):
-    """Verifies split, index, and next subcommands and mxy_work.py entrypoint."""
+    """Verifies split, index, next, and reconcile CLI subcommands."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -59,7 +59,7 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_buildParser(self) -> None:
-        """Parse split, index, and next flags with expected defaults."""
+        """Parse split, index, next, and reconcile flags with defaults."""
         parser = WorkPortfolioCli.buildParser()
         s_args = parser.parse_args(["split", "--commit", "--force", "--json"])
         self.assertEqual(s_args.subcommand, "split")
@@ -71,6 +71,17 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.assertEqual(n_args.subcommand, "next")
         self.assertEqual(n_args.slots, 3)
         self.assertEqual(n_args.exclude, ["A,B"])
+
+        r_args = parser.parse_args(
+            ["reconcile", "--commit", "--complete", "ID-1", "ID-2", "--complete", "ID-3,ID-4", "--json"]
+        )
+        self.assertEqual(r_args.subcommand, "reconcile")
+        self.assertTrue(r_args.commit)
+        self.assertTrue(r_args.json)
+        self.assertEqual(
+            WorkPortfolioCli._parseCompleteIds(r_args.complete),
+            ["ID-1", "ID-2", "ID-3", "ID-4"],
+        )
 
     def test_runCli_split(self) -> None:
         """Execute split in dry-run, stage, and commit modes via runCli."""
@@ -153,6 +164,66 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.assertEqual(rc_excl, 0)
         self.assertTrue("W-QS" in out_excl.getvalue())
         self.assertFalse("1. W-CORE" in out_excl.getvalue())
+
+    def test_runCli_reconcile(self) -> None:
+        """Preview and commit completed cards via ledger and --complete flags."""
+        WorkPortfolioCli.runCli(
+            ["--projects-root", str(self.root), "split", "--commit"],
+            stdout=io.StringIO(),
+        )
+        sprints_dir = self.root / "tasks" / "data" / "sprints"
+        sprints_dir.mkdir(parents=True, exist_ok=True)
+        (sprints_dir / "W-CORE.json").write_text(
+            json.dumps(
+                {
+                    "sprint_id": "W-CORE",
+                    "status": "COMPLETED",
+                    "completed_at": "2026-12-28T00:00:00Z",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        out_dry = io.StringIO()
+        rc_dry = WorkPortfolioCli.runCli(
+            [
+                "--projects-root",
+                str(self.root),
+                "reconcile",
+                "--dry-run",
+                "--complete",
+                "W-QS",
+                "--json",
+            ],
+            stdout=out_dry,
+        )
+        self.assertEqual(rc_dry, 0)
+        dry_data = json.loads(out_dry.getvalue())
+        self.assertEqual(dry_data["mode"], "dry-run")
+        self.assertEqual(dry_data["matched_count"], 2)
+        self.assertEqual(dry_data["moved_count"], 0)
+
+        out_commit = io.StringIO()
+        rc_commit = WorkPortfolioCli.runCli(
+            [
+                "--projects-root",
+                str(self.root),
+                "reconcile",
+                "--commit",
+                "--complete",
+                "W-QS",
+            ],
+            stdout=out_commit,
+        )
+        self.assertEqual(rc_commit, 0)
+        self.assertTrue("Work card reconcile (commit)" in out_commit.getvalue())
+        work_dir = self.root / "config" / "local" / "work"
+        self.assertTrue(
+            (work_dir / "completed" / "2026-12" / "W-CORE.md").is_file()
+        )
+        self.assertFalse((work_dir / "active" / "core" / "W-CORE.md").exists())
+        self.assertFalse((work_dir / "active" / "qs" / "W-QS.md").exists())
+        self.assertTrue((work_dir / "active" / "mail" / "W-MAIL.md").is_file())
 
     def test_runCli_missing(self) -> None:
         """Return exit code 1 with error message when backlog file is missing."""

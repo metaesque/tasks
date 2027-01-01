@@ -23,7 +23,7 @@ class WorkBacklogSplitter:
     _SECTION_HEADING_RE = re.compile(
         r"^###\s+(?:\*\*)?(Sprint|Work Item)\s+"
         r"([A-Za-z0-9][A-Za-z0-9_.-]{0,63})(?:\*\*)?"
-        r"(?:\s*[:\-]\s*(.*))?$",
+        r"(?=$|[\s(:*\u2014\u2013])(.*)$",
         re.IGNORECASE,
     )
     _FENCE_RE = re.compile(r"^\s*([`~]{3,})")
@@ -104,23 +104,35 @@ class WorkBacklogSplitter:
         cls,
         work_id: str,
         raw_kind: str,
-        raw_title: str,
+        raw_tail: str,
         body_lines: Sequence[str],
     ) -> Dict[str, Any]:
         """Extract frontmatter fields from heading and top-level metadata lines."""
+        inline_meta, clean_title = WorkCardCodec._parseHeadingTail(raw_tail)
         modality = (
-            "work_item" if raw_kind.strip().lower() == "work item" else "sprint"
+            inline_meta.get("modality", "").lower().replace(" ", "_")
+            or ("work_item" if raw_kind.strip().lower() == "work item" else "sprint")
         )
-        clean_title = raw_title.strip().strip("*").strip() or work_id
+        priority = (
+            inline_meta.get("priority", "").split()[0]
+            if inline_meta.get("priority")
+            else WorkCardCodec.DEFAULT_PRIORITY
+        )
+        status = (
+            inline_meta.get("status", "").split()[0].lower()
+            if inline_meta.get("status")
+            else WorkCardCodec.DEFAULT_STATUS
+        )
         fields: Dict[str, Any] = {
             "id": work_id,
-            "title": clean_title,
-            "status": WorkCardCodec.DEFAULT_STATUS,
-            "priority": WorkCardCodec.DEFAULT_PRIORITY,
+            "title": clean_title or work_id,
+            "status": status,
+            "priority": priority,
             "modality": modality,
             "target_projects": [],
             "after": [],
         }
+        goal_fallback = ""
         fence: Optional[Tuple[str, int]] = None
         for line in body_lines[1:]:
             fence = cls._updateFenceState(line, fence)
@@ -128,6 +140,13 @@ class WorkBacklogSplitter:
                 continue
             m = cls._META_BULLET_RE.match(line)
             if not m:
+                gm = re.match(
+                    r"^\s*(?:[-*]\s+)?(?:\*\*)?Goal(?:\*\*)?\s*:\s*(.+?)\s*$",
+                    line,
+                    re.IGNORECASE,
+                )
+                if gm and not goal_fallback:
+                    goal_fallback = gm.group(1).strip().rstrip(".")
                 continue
             key = m.group(1).strip().lower()
             val = m.group(2).strip().rstrip(".")
@@ -141,6 +160,8 @@ class WorkBacklogSplitter:
                 fields["target_projects"] = cls._parseProseProjects(val)
             elif key in ("after", "depends on", "blocked by"):
                 fields["after"] = cls._parseProseDeps(val)
+        if fields["title"] == work_id and goal_fallback:
+            fields["title"] = goal_fallback
         return WorkCardCodec.normalizeMeta(fields)
 
     @classmethod
@@ -155,43 +176,7 @@ class WorkBacklogSplitter:
     @classmethod
     def _parseProseProjects(cls, raw_val: str) -> List[str]:
         """Extract normalized project slugs from a prose Target Projects line."""
-        stop_words = frozenset(
-            {
-                "and",
-                "or",
-                "plus",
-                "with",
-                "only",
-                "via",
-                "none",
-                "n/a",
-                "tbd",
-                "all",
-                "general",
-                "workspace",
-                "root",
-                "config",
-                "optional",
-                "primary",
-                "secondary",
-                "lockstep",
-            }
-        )
-        cleaned = cls._stripProseAnnotations(raw_val)
-        out: List[str] = []
-        seen = set()
-        for raw_tok in re.split(r"[,;+&\s]+", cleaned):
-            tok = raw_tok.strip("*:.'\"()[]{}").lower()
-            if not tok or tok in stop_words or "/" in tok or "." in tok:
-                continue
-            try:
-                slug = WorkCardCodec.normalizeProject(tok)
-            except ValueError:
-                continue
-            if slug and slug not in seen:
-                seen.add(slug)
-                out.append(slug)
-        return out
+        return WorkCardCodec.extractProjectsFromProse(raw_val)
 
     @classmethod
     def _parseProseDeps(cls, raw_val: str) -> List[str]:
@@ -340,6 +325,27 @@ class WorkBacklogSplitter:
             return "skip_hand_edited", "newer_than_source"
         return "update", "source_updated"
 
+    @classmethod
+    def _collectCompletedKeys(cls, work_dir: Path) -> set[str]:
+        """Collect canonical ID keys already archived under completed/ or done/."""
+        keys: set[str] = set()
+        for sub_name in ("completed", "done"):
+            root = work_dir / sub_name
+            if not root.is_dir():
+                continue
+            for md_path in sorted(root.rglob("*.md")):
+                rel_parts = md_path.relative_to(root).parts
+                if any(part.startswith(".") for part in rel_parts):
+                    continue
+                try:
+                    raw = md_path.read_text(encoding="utf-8")
+                    meta, _ = WorkCardCodec.parseCard(raw)
+                except (OSError, ValueError):
+                    meta = {}
+                card_id = str(meta.get("id") or md_path.stem)
+                keys.update(WorkCardCodec.canonicalIdKeys(card_id))
+        return keys
+
     def planSplit(
         self,
         source_path: Optional[Path | str] = None,
@@ -356,6 +362,7 @@ class WorkBacklogSplitter:
         sections = self.parseBacklog(raw_text)
         state = self.loadSplitState(wdir)
         prior_cards = state.get("cards", {})
+        completed_keys = self._collectCompletedKeys(wdir)
 
         items: List[Dict[str, Any]] = []
         counts = {
@@ -369,7 +376,10 @@ class WorkBacklogSplitter:
                 sec["meta"], sec["body"], include_split_sha=True
             )
             target_path = wdir / sec["rel_path"]
-            if not target_path.exists():
+            id_keys = set(WorkCardCodec.canonicalIdKeys(sec["id"]))
+            if not force and not target_path.exists() and (id_keys & completed_keys):
+                action, reason = "unchanged", "already_completed"
+            elif not target_path.exists():
                 action, reason = "create", "new_card"
             else:
                 action, reason = self._inspectExistingCard(

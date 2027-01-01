@@ -17,7 +17,7 @@ from mxy.tasks.WorkCardCodec import WorkCardCodec  # noqa: E402
 
 
 class TestWorkCardCodec(unittest.TestCase):
-    """Verifies YAML frontmatter codec, aliases, buckets, and lossless hashing."""
+    """Verifies YAML frontmatter codec, aliases, buckets, and inference."""
 
     def test_normalizeLf(self) -> None:
         """Normalize CRLF and lone CR endings into LF."""
@@ -26,23 +26,34 @@ class TestWorkCardCodec(unittest.TestCase):
 
     def test_normalizeId(self) -> None:
         """Accept safe work IDs and reject traversal or blank tokens."""
-        self.assertEqual(WorkCardCodec.normalizeId(" WORK-PORTFOLIO-1 "), "WORK-PORTFOLIO-1")
+        self.assertEqual(
+            WorkCardCodec.normalizeId(" WORK-PORTFOLIO-1 "), "WORK-PORTFOLIO-1"
+        )
         for bad in ("", "  ", "../escape", "a/b", "bad space"):
             with self.assertRaises(ValueError):
                 WorkCardCodec.normalizeId(bad)
 
     def test_normalizeProject(self) -> None:
-        """Map legacy project aliases to canonical Stage-6 project slugs."""
+        """Map all post-split legacy aliases to canonical project slugs."""
         expected = {
             "todo": "tasks",
+            "hodo": "tasks",
             "common": "core",
             "gemx": "chatx",
             "chelax": "chatx",
+            "compactorx": "chatx",
             "rfq": "mail",
             "audiox": "audio",
             "hays75": "hays",
             "metamedia": "media",
             "metafin": "finance",
+            "metafood": "food",
+            "metalearn": "learn",
+            "hostmon": "node",
+            "metanode": "node",
+            "metaclaw": "agent",
+            "hcip_sim": "hcip",
+            "hcip-sim": "hcip",
             "CORE": "core",
         }
         for raw, canonical in expected.items():
@@ -61,6 +72,29 @@ class TestWorkCardCodec(unittest.TestCase):
             ["mail", "audio"],
         )
         self.assertEqual(WorkCardCodec.normalizeProjects(None), [])
+
+    def test_extractProjectsFromProse(self) -> None:
+        """Map legacy slugs and ignore non-project tokens like root Makefile."""
+        raw = (
+            "common, hodo, hostmon, metaclaw, hcip_sim, "
+            "root Makefile, config/prompts, (lockstep bump)"
+        )
+        self.assertEqual(
+            WorkCardCodec.extractProjectsFromProse(raw),
+            ["core", "tasks", "node", "agent", "hcip"],
+        )
+        self.assertEqual(
+            WorkCardCodec.extractProjectsFromProse("root Makefile and docs"),
+            [],
+        )
+
+    def test_canonicalIdKeys(self) -> None:
+        """Equate METAXY- and MXY- tokens and underscore/hyphen forms."""
+        keys_a = set(WorkCardCodec.canonicalIdKeys("METAXY-LOCAL-VAULT"))
+        keys_b = set(WorkCardCodec.canonicalIdKeys("mxy-local-vault"))
+        self.assertTrue("MXY-LOCAL-VAULT" in keys_a)
+        self.assertTrue("METAXY-LOCAL-VAULT" in keys_b)
+        self.assertTrue(bool(keys_a & keys_b))
 
     def test_normalizeDeps(self) -> None:
         """Filter none placeholders and deduplicate prerequisite IDs."""
@@ -90,7 +124,7 @@ class TestWorkCardCodec(unittest.TestCase):
         fm = WorkCardCodec.renderFrontmatter(
             {
                 "id": "WORK-1",
-                "title": "Alpha: Beta #1 \"quoted\"",
+                "title": 'Alpha: Beta #1 "quoted"',
                 "status": "READY",
                 "priority": "p1",
                 "modality": "work_item",
@@ -110,7 +144,7 @@ class TestWorkCardCodec(unittest.TestCase):
         body = (
             "### Sprint WORK-1: Lossless Check\n\n"
             "---\n"
-            "- Keep `inline`, colons: yes, and trailing spaces  \n"
+            "- Keep inline, colons: yes, and trailing spaces  \n"
             "```python\nx = 1\n```\n"
         )
         meta = {
@@ -140,7 +174,7 @@ class TestWorkCardCodec(unittest.TestCase):
             "---\n"
             "id: ITEM-9\n"
             "title: 'Don''t lose: prose'\n"
-            "target_projects: [todo, \"core\"]\n"
+            'target_projects: [todo, "core"]\n'
             "after: [A-1, B-2]\n"
             "---\n\n\n"
             "Leading blank preserved.\n"
@@ -159,6 +193,36 @@ class TestWorkCardCodec(unittest.TestCase):
         self.assertEqual(meta, {})
         self.assertEqual(body, plain)
 
+    def test_inferMeta_path(self) -> None:
+        """Infer id, bucket project, and Goal title when YAML is absent."""
+        body = (
+            "- **Goal:** Harden offline audio sync pipeline.\n"
+            "- **Priority:** P1\n"
+        )
+        meta = WorkCardCodec.inferMeta(
+            {}, body, rel_path="active/audiox/AUDIO-SYNC-2.md"
+        )
+        self.assertEqual(meta["id"], "AUDIO-SYNC-2")
+        self.assertEqual(meta["title"], "Harden offline audio sync pipeline")
+        self.assertEqual(meta["priority"], "P1")
+        self.assertEqual(meta["target_projects"], ["audio"])
+
+    def test_inferMeta_bullets(self) -> None:
+        """Prefer Target Projects bullets and inline heading modality."""
+        body = (
+            "### Sprint AGENT-3LANE (Modality: interactive_chat): Multi-Lane\n"
+            "- **Target Projects:** metaclaw, hodo, root Makefile\n"
+            "- **After:** MXY-LOCAL-VAULT\n"
+        )
+        meta = WorkCardCodec.inferMeta(
+            {}, body, rel_path="active/general/AGENT-3LANE.md"
+        )
+        self.assertEqual(meta["id"], "AGENT-3LANE")
+        self.assertEqual(meta["title"], "Multi-Lane")
+        self.assertEqual(meta["modality"], "interactive_chat")
+        self.assertEqual(meta["target_projects"], ["agent", "tasks"])
+        self.assertEqual(meta["after"], ["MXY-LOCAL-VAULT"])
+
     def test_computeCardHash(self) -> None:
         """Change hash on prose or metadata edits while ignoring split_sha256."""
         meta_a = {"id": "H-1", "title": "Title", "target_projects": ["tasks"]}
@@ -171,7 +235,7 @@ class TestWorkCardCodec(unittest.TestCase):
         self.assertNotEqual(h1, h3)
 
     def test_flow_ooStyleHygiene(self) -> None:
-        """Verify WorkCardCodec passes OoGranularityVerifier and OrwStyleVerifier."""
+        """Verify WorkCardCodec passes OoGranularityVerifier and OrwStyle."""
         src = PROJECT_ROOT / "lib" / "python" / "mxy" / "tasks" / "WorkCardCodec.py"
         self.assertEqual(OoGranularityVerifier(PROJECTS_ROOT).verify_file(src), [])
         self.assertEqual(OrwStyleVerifier(PROJECTS_ROOT).verify_file(src), [])

@@ -25,6 +25,7 @@ class WorkCardCodec:
 
     PROJECT_ALIASES: Dict[str, str] = {
         "todo": "tasks",
+        "hodo": "tasks",
         "common": "core",
         "gemx": "chatx",
         "chelax": "chatx",
@@ -36,8 +37,88 @@ class WorkCardCodec:
         "metafin": "finance",
         "metalearn": "learn",
         "metanode": "node",
+        "hostmon": "node",
         "metafood": "food",
+        "metaclaw": "agent",
+        "hcip_sim": "hcip",
+        "hcip-sim": "hcip",
     }
+    KNOWN_PROJECTS: frozenset = frozenset(
+        {
+            "agent",
+            "audio",
+            "chatx",
+            "core",
+            "finance",
+            "food",
+            "hays",
+            "hcip",
+            "learn",
+            "mail",
+            "media",
+            "node",
+            "qs",
+            "tasks",
+            "trawler",
+        }
+    )
+    NON_PROJECT_TOKENS: frozenset = frozenset(
+        {
+            "and",
+            "or",
+            "plus",
+            "with",
+            "only",
+            "via",
+            "none",
+            "n/a",
+            "tbd",
+            "all",
+            "general",
+            "workspace",
+            "root",
+            "config",
+            "prompts",
+            "makefile",
+            "gitignore",
+            "agents",
+            "readme",
+            "docs",
+            "scripts",
+            "optional",
+            "primary",
+            "secondary",
+            "lockstep",
+            "local",
+            "overlay",
+            "global",
+            "shared",
+            "public",
+            "private",
+            "repo",
+            "repos",
+            "cli",
+            "bin",
+            "lib",
+            "tests",
+            "data",
+            "ext",
+            "web",
+        }
+    )
+    _HEADING_RE = re.compile(
+        r"^#{1,3}\s+(?:\*\*)?(Sprint|Work Item)\s+"
+        r"([A-Za-z0-9][A-Za-z0-9_.-]{0,63})(?:\*\*)?"
+        r"(?=$|[\s(:*\u2014\u2013])(.*)$",
+        re.IGNORECASE,
+    )
+    _FENCE_RE = re.compile(r"^\s*([`~]{3,})")
+    _META_BULLET_RE = re.compile(
+        r"^\s*(?:[-*]\s+)?(?:\*\*)?"
+        r"(Status|Priority|Modality|Target Projects|Projects|After|"
+        r"Depends On|Blocked By|Goal)(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.+?)\s*$",
+        re.IGNORECASE,
+    )
 
     _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
     _SAFE_PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -96,6 +177,58 @@ class WorkCardCodec:
                 seen.add(slug)
                 out.append(slug)
         return out
+
+    @classmethod
+    def _stripProseAnnotations(cls, raw_val: str) -> str:
+        """Remove parenthetical or bracketed prose notes and backticks."""
+        cleaned = str(raw_val or "").replace("`", "")
+        cleaned = re.sub(r"\([^)]*\)", " ", cleaned)
+        cleaned = re.sub(r"\([^)]*$", " ", cleaned)
+        cleaned = re.sub(r"\[[^\]]*\]", " ", cleaned)
+        return cleaned
+
+    @classmethod
+    def extractProjectsFromProse(cls, raw_val: str) -> List[str]:
+        """Extract canonical known project slugs from prose ignoring noise."""
+        cleaned = cls._stripProseAnnotations(raw_val)
+        out: List[str] = []
+        seen = set()
+        for raw_tok in re.split(r"[,;+&\s]+", cleaned):
+            tok = raw_tok.strip("*:.'\"()[]{}").lower()
+            if not tok or tok in cls.NON_PROJECT_TOKENS:
+                continue
+            if "/" in tok or "." in tok:
+                continue
+            mapped = cls.PROJECT_ALIASES.get(tok, tok)
+            if mapped not in cls.KNOWN_PROJECTS:
+                continue
+            if mapped not in seen:
+                seen.add(mapped)
+                out.append(mapped)
+        return out
+
+    @classmethod
+    def canonicalIdKeys(cls, raw_id: str) -> Tuple[str, ...]:
+        """Return normalized match keys equating METAXY- and MXY- prefixes."""
+        clean = str(raw_id or "").strip().upper()
+        if not clean:
+            return ()
+        variants: List[str] = []
+        hyphen = clean.replace("_", "-")
+        for base in (clean, hyphen):
+            if base and base not in variants:
+                variants.append(base)
+            to_mxy = re.sub(
+                r"(?<![A-Z0-9])METAXY(?![A-Z0-9])", "MXY", base
+            )
+            if to_mxy not in variants:
+                variants.append(to_mxy)
+            to_metaxy = re.sub(
+                r"(?<![A-Z0-9])MXY(?![A-Z0-9])", "METAXY", base
+            )
+            if to_metaxy not in variants:
+                variants.append(to_metaxy)
+        return tuple(variants)
 
     @classmethod
     def normalizeDeps(cls, raw_after: Optional[Sequence[str] | str]) -> List[str]:
@@ -345,3 +478,144 @@ class WorkCardCodec:
         if body.startswith("\n"):
             body = body[1:]
         return meta, body
+
+    @classmethod
+    def _updateFenceState(
+        cls, line: str, active_fence: Optional[Tuple[str, int]]
+    ) -> Optional[Tuple[str, int]]:
+        """Track fenced code block open/close state across Markdown lines."""
+        match = cls._FENCE_RE.match(line)
+        if not match:
+            return active_fence
+        marker = match.group(1)
+        ch, length = marker[0], len(marker)
+        if active_fence is None:
+            return (ch, length)
+        if active_fence[0] == ch and length >= active_fence[1]:
+            return None
+        return active_fence
+
+    @classmethod
+    def _parseHeadingTail(cls, raw_tail: str) -> Tuple[Dict[str, str], str]:
+        """Extract inline parenthetical metadata and clean heading title."""
+        tail = str(raw_tail or "").strip()
+        inline: Dict[str, str] = {}
+        while tail.startswith("("):
+            close_idx = tail.find(")")
+            if close_idx == -1:
+                break
+            inner = tail[1:close_idx].strip()
+            tail = tail[close_idx + 1 :].strip()
+            for part in re.split(r"[;,]+", inner):
+                if ":" not in part:
+                    continue
+                k_raw, v_raw = part.split(":", 1)
+                k = k_raw.strip().lower()
+                v = v_raw.strip()
+                if k and v:
+                    inline[k] = v
+        tail = re.sub(r"^(?:\*\*)?\s*(?:[:\u2014\u2013]|-+)\s*", "", tail)
+        return inline, tail.strip().strip("*").strip()
+
+    @classmethod
+    def _inferPathContext(cls, rel_path: Optional[str]) -> Tuple[str, str]:
+        """Extract (stem_id, bucket_project) from an active/<proj>/<ID>.md path."""
+        if not rel_path:
+            return "", ""
+        parts = [p for p in str(rel_path).replace("\\", "/").split("/") if p]
+        if not parts:
+            return "", ""
+        leaf = parts[-1]
+        stem = leaf[:-3] if leaf.lower().endswith(".md") else leaf
+        bucket = ""
+        if len(parts) >= 3 and parts[0].lower() == "active":
+            cand = parts[1].strip().lower()
+            if cand and cand != "general":
+                mapped = cls.PROJECT_ALIASES.get(cand, cand)
+                if cls._SAFE_PROJECT_RE.match(mapped):
+                    bucket = mapped
+        return stem, bucket
+
+    @classmethod
+    def inferMeta(
+        cls,
+        raw_meta: Mapping[str, Any],
+        body: str,
+        rel_path: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Infer missing frontmatter fields from rel_path, heading, and bullets."""
+        stem_id, path_proj = cls._inferPathContext(rel_path)
+        fields: Dict[str, Any] = dict(raw_meta or {})
+        lines = cls.normalizeLf(body).split("\n")
+        heading_id, heading_title, heading_kind = "", "", ""
+        inline_meta: Dict[str, str] = {}
+        goal_text = ""
+        bullets: Dict[str, str] = {}
+        fence: Optional[Tuple[str, int]] = None
+
+        for line in lines:
+            fence = cls._updateFenceState(line, fence)
+            if fence is not None:
+                continue
+            if not heading_id:
+                hm = cls._HEADING_RE.match(line)
+                if hm:
+                    heading_kind = hm.group(1).strip().lower()
+                    heading_id = hm.group(2).strip()
+                    inline_meta, heading_title = cls._parseHeadingTail(
+                        hm.group(3) or ""
+                    )
+                    continue
+            bm = cls._META_BULLET_RE.match(line)
+            if bm:
+                key = bm.group(1).strip().lower()
+                val = bm.group(2).strip().rstrip(".")
+                if key == "goal" and not goal_text:
+                    goal_text = val
+                elif key not in bullets:
+                    bullets[key] = val
+
+        work_id = str(fields.get("id") or heading_id or stem_id).strip()
+        fields["id"] = work_id
+        if not fields.get("title"):
+            fields["title"] = heading_title or goal_text or work_id
+        if not fields.get("status"):
+            raw_st = bullets.get("status") or inline_meta.get("status") or ""
+            fields["status"] = raw_st.split()[0].lower() if raw_st else cls.DEFAULT_STATUS
+        if not fields.get("priority"):
+            raw_pr = bullets.get("priority") or inline_meta.get("priority") or ""
+            fields["priority"] = raw_pr.split()[0] if raw_pr else cls.DEFAULT_PRIORITY
+        if not fields.get("modality"):
+            raw_mod = bullets.get("modality") or inline_meta.get("modality") or ""
+            if raw_mod:
+                fields["modality"] = raw_mod.lower().replace(" ", "_")
+            elif heading_kind == "work item":
+                fields["modality"] = "work_item"
+            else:
+                fields["modality"] = cls.DEFAULT_MODALITY
+        if not fields.get("target_projects"):
+            raw_proj = bullets.get("target projects") or bullets.get("projects") or ""
+            inferred_projs = cls.extractProjectsFromProse(raw_proj) if raw_proj else []
+            if not inferred_projs and path_proj:
+                inferred_projs = [path_proj]
+            fields["target_projects"] = inferred_projs
+        if not fields.get("after"):
+            raw_after = (
+                bullets.get("after")
+                or bullets.get("depends on")
+                or bullets.get("blocked by")
+                or ""
+            )
+            if raw_after:
+                cleaned = cls._stripProseAnnotations(raw_after)
+                deps = [
+                    t.strip("*:.'\"()[]{}")
+                    for t in re.split(r"[,;+\s]+", cleaned)
+                    if t.strip("*:.'\"()[]{}")
+                ]
+                fields["after"] = [
+                    d for d in deps
+                    if d.lower() not in ("none", "n/a", "-", "and", "or", "after", "with", "optional", "tbd", "pending", "done", "completed")
+                    and cls._SAFE_ID_RE.match(d)
+                ]
+        return cls.normalizeMeta(fields)
