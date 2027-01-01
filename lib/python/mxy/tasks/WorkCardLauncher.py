@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib import error as url_error
 from urllib import request as url_request
 
-from mxy.core import workspace  # BaseWorkspacePaths
+from mxy.core import workspace  # BaseWorkspacePaths, LocalOverlayResolver
 
 from .WorkCardCatalog import WorkCardCatalog
 from .WorkCardCodec import WorkCardCodec
@@ -42,11 +42,12 @@ class WorkCardLauncher:
         run_cmd_fn: Optional[RunCmdFn] = None,
     ) -> None:
         """Bind zero-CWD workspace root, catalog, and injectable I/O seams."""
+        self._environ = dict(environ) if environ is not None else None
         self.base_paths = workspace.BaseWorkspacePaths(
             anchor_file=Path(__file__),
             projects_root=projects_root,
             project_name="tasks",
-            environ=environ,
+            environ=self._environ,
         )
         self.projects_root = self.base_paths.projects_root
         self._explicit_work_dir = (
@@ -55,7 +56,7 @@ class WorkCardLauncher:
         self._catalog = WorkCardCatalog(
             projects_root=self.projects_root,
             work_dir=self._explicit_work_dir,
-            environ=environ,
+            environ=self._environ,
         )
         self._http_post_fn = http_post_fn or self._defaultHttpPost
         self._run_cmd_fn = run_cmd_fn or self._defaultRunCmd
@@ -64,14 +65,14 @@ class WorkCardLauncher:
     def _defaultHttpPost(
         cls, url: str, payload: Mapping[str, Any]
     ) -> Tuple[int, Dict[str, Any]]:
-        """POST JSON payload to localhost companion bridge using stdlib."""
+        """POST JSON payload to localhost ChatX bridge with X-Chatx-Client."""
         body = json.dumps(payload).encode("utf-8")
         req = url_request.Request(
             url,
             data=body,
             headers={
                 "Content-Type": "application/json",
-                "X-Chelax-Client": "mxy-work-launch",
+                "X-Chatx-Client": "mxy-work-launch",
             },
             method="POST",
         )
@@ -113,10 +114,15 @@ class WorkCardLauncher:
         return sys.executable
 
     def _cardFileRef(self, card: Mapping[str, Any]) -> str:
-        """Return workspace-relative POSIX path for card, or absolute fallback."""
+        """Return workspace- or overlay-relative POSIX path for card."""
         raw_fp = str(card.get("file_path") or "").strip()
         if not raw_fp:
             return str(card.get("rel_path") or "")
+        mapped = workspace.LocalOverlayResolver.formatRel(
+            self.projects_root, raw_fp, environ=self._environ
+        )
+        if mapped:
+            return mapped
         fp = Path(raw_fp).resolve()
         try:
             return fp.relative_to(self.projects_root.resolve()).as_posix()
@@ -217,10 +223,21 @@ class WorkCardLauncher:
         card: Mapping[str, Any],
         max_bytes: int = MAX_MVIP_BYTES,
     ) -> Dict[str, Any]:
-        """Build /composer-queue enqueue payload with right-docked hints."""
+        """Build /composer-queue enqueue payload with Stage-0 seed state."""
         work_id = str(card.get("id") or "WORK").strip()
+        title = str(card.get("title") or work_id)
         projs = WorkCardCodec.normalizeProjects(card.get("target_projects"))
         mvip = self.buildMvipPack(card, max_bytes=max_bytes)
+        prompt_txt = self._buildReconPrompt(card)
+        seed_manifest = {
+            "sprint_id": work_id,
+            "title": title,
+            "target_projects": projs,
+            "autonomy_mode": "yolo",
+            "max_discovery_turns": 1,
+            "gear": "MED",
+            "prompt": prompt_txt,
+        }
         return {
             "action": "enqueue",
             "mode": "send",
@@ -228,14 +245,20 @@ class WorkCardLauncher:
             "gear": "MED",
             "pack_name": self._formatPackName(work_id),
             "files": mvip["files"],
-            "prompt": self._buildReconPrompt(card),
+            "prompt": prompt_txt,
             "source_label": "mxy-work-launch",
             "start_sprint_discovery": True,
             "sprint_id": work_id,
-            "title": str(card.get("title") or work_id),
+            "title": title,
             "target_projects": projs,
             "autonomy_mode": "yolo",
             "max_discovery_turns": 1,
+            "seed_discovery_state": {
+                "seedManifest": seed_manifest,
+                "autonomyMode": "yolo",
+                "maxDiscoveryTurns": 1,
+                "gear": "MED",
+            },
             "window_dock": "right",
             "window_hints": {
                 "dock": "right",
@@ -250,7 +273,7 @@ class WorkCardLauncher:
     def buildHarnessArgv(
         self, card: Mapping[str, Any], via: str
     ) -> List[str]:
-        """Build zero-CWD magent harness run argv with --verify."""
+        """Build zero-CWD magent harness run argv with --provider and --verify."""
         clean_via = str(via or "").strip().lower()
         if clean_via not in self.HARNESS_LANES:
             raise ValueError(
@@ -258,24 +281,20 @@ class WorkCardLauncher:
                 f"got {via!r}"
             )
         magent_bin = self.projects_root / "agent" / "bin" / "magent.py"
-        work_id = str(card.get("id") or "WORK").strip()
-        card_ref = self._cardFileRef(card)
         projs = WorkCardCodec.normalizeProjects(card.get("target_projects"))
         argv: List[str] = [
             self._resolvePythonExe(),
             str(magent_bin),
             "harness",
             "run",
-            "--backend",
+            "--provider",
             clean_via,
+            "--cwd",
+            str(self.projects_root),
             "--verify",
-            "--sprint-id",
-            work_id,
-            "--card",
-            card_ref,
         ]
         for proj in projs:
-            argv.extend(["--project", proj])
+            argv.extend(["--add-dir", str(self.projects_root / proj)])
         argv.extend(["--prompt", self._buildReconPrompt(card)])
         return argv
 

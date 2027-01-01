@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
+Scope: tasks | Listed Files: 373 (21.05M) | Collapsed Cache Dirs: 4 (382 files)
 
 ## tasks (5 files, 17.0K)
 - .gitignore | 1.3K 73L
@@ -31,17 +31,17 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L | cli; fn:build_parser,main
 - sync_todos.py | 25.9K 627L | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (7 files, 14.58M)
+## tasks/data (7 files, 14.70M)
 - .gitignore | 152B 11L
-- file_attributions.json | 1.27M 30417L
+- file_attributions.json | 1.28M 30667L
 - index_mtime_cache.json | 1.79M 241L
-- operator_runbook.json | 289.6K 6865L | json:dict(schema_version,updated_at,sprints)
-- OPERATOR_RUNBOOK.md | 195.6K 3446L
+- operator_runbook.json | 293.8K 6973L | json:dict(schema_version,updated_at,sprints)
+- OPERATOR_RUNBOOK.md | 198.3K 3500L
 - RECENT_FEATURES.md | 120.7K 2298L
-- symbol_index.json | 10.94M large
+- symbol_index.json | 11.04M large
 - [cache/archive] handoffs/ | 8 files, 88.1K (collapsed)
-- [cache/archive] logs/ | 10 files, 24.12M (collapsed)
-- [cache/archive] sprints/ | 361 files, 10.48M (collapsed)
+- [cache/archive] logs/ | 10 files, 24.45M (collapsed)
+- [cache/archive] sprints/ | 361 files, 10.49M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
 ## tasks/data/health (1 files, 3.9K)
@@ -50,7 +50,7 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 ## tasks/data/network (1 files, 505B)
 - metaclaw_network.pac | 505B bin
 
-## tasks/docs (8 files, 456.9K)
+## tasks/docs (8 files, 457.0K)
 - AGENTS.md | 2.4K 37L
 - CHANGELOG.md | 38.4K 658L
 - CLI.md | 26.3K 453L
@@ -72,7 +72,7 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 - BatchPromptSlicePlanner.py | 11.4K 272L | ✓test; cls:BatchPromptSlicePlanner(4m:extract_prompt_tokens,select_monolith_slices,extract_readonly_paths,plan_batch_hydration)
 - BatchTailCoalescer.py | 8.7K 225L | ✓test; cls:BatchTailCoalescer(8m:isTrivialMetadataFile,isSubstantiveBatch,computeFileCap,estimateFileOutputBytes,estimateBatchOutputBytes,canCoalesceTail,mergeBatches,coalesceTailBatches)
 - BridgeBatchPreflightInspector.py | 37.2K 630L | ✓test; cls:BridgeBatchPreflightInspector(5m:infer_target_projects,inspect_file,format_contract_markdown,inspect_batch,execute_request)
-- BridgeComposerQueueService.py | 37.0K 700L | ✓test; cls:BridgeComposerQueueService(16m:utc_now_iso,queue_path,aliases_path,manage_aliases,format_banner_line,enqueue_item,record_open_tabs,list_tabs,+8)
+- BridgeComposerQueueService.py | 38.3K 725L | ✓test; cls:BridgeComposerQueueService(16m:utc_now_iso,queue_path,aliases_path,manage_aliases,format_banner_line,enqueue_item,record_open_tabs,list_tabs,+8)
 - BridgeConcurrencyCoordinator.py | 27.1K 689L | ✓test; cls:BridgeConcurrencyCoordinator(14m:reset_state,index_lock,expand_write_scopes,infer_quarantine_write_scopes,infer_ingest_write_scopes,acquire_locks,release_locks,set_operation,+6)
 - BridgeDiagnosticsAndProbeRoutes.py | 30.5K 566L | ✓test; cls:BridgeDiagnosticsAndProbeRoutes(10m:normalize_file_pad_id,read_last_test_status,run_tests_for_projects,execute_run_tests_request,execute_ack_test_run,execute_ui_snapshot_request,execute_report_issue_request,execute_probe_request,+2)
 - BridgeEmailService.py | 21.8K 558L | ✓test; cls:BridgeEmailService(7m:email_drafts_dir,check_ingest_noop,execute_email_accounts,execute_email_read,execute_email_draft,handle_get_route,handle_post_route)
@@ -87,7 +87,7 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 - BridgeRequestLogFormatter.py | 12.7K 356L | ✓test; cls:BridgeRequestLogFormatter(13m:slot_for_seq,allocate_slot,reset_state,get_active_context,format_banner,is_idle_queue_request,install_stdout,begin_scope,+5)
 - BridgeRequestRouter.py | 4.1K 99L | ✓test; cls:BridgeRequestRouter(4m:record_model_catalog,get_model_catalog_payload,handle_post_route,handle_get_route)
 - BridgeRuntimeCoordinator.py | 20.2K 506L | ✓test; cls:BridgeRuntimeCoordinator(15m:update_quota_status,get_quota_status,get_session_broker,get_lease_registry,get_tab_registry,get_probe_runner,resolve_session_and_scope,extract_traceback_slices,+7)
-- BridgeSecurityGateInspector.py | 30.4K 714L | ✓test; cls:BridgeSecurityGateInspector(15m:strip_mixed_generated_doc_blocks,guard_generated_doc_writes,format_high_risk_hint,is_protected_control_plane_path,is_exec_auth_token_path,extract_client_header,validate_client_header,evaluate_exec_queue_http_gate,+7)
+- BridgeSecurityGateInspector.py | 30.6K 728L | ✓test; cls:BridgeSecurityGateInspector(15m:strip_mixed_generated_doc_blocks,guard_generated_doc_writes,format_high_risk_hint,is_protected_control_plane_path,is_exec_auth_token_path,extract_client_header,validate_client_header,evaluate_exec_queue_http_gate,+7)
 - BridgeSessionAndLeaseRoutes.py | 8.0K 177L | ✓test; cls:BridgeSessionAndLeaseRoutes(5m:get_session_broker,get_lease_registry,execute_session_sync_request,execute_release_leases_request,handle_post_route)
 - BridgeSprintAndSessionRoutes.py | 34.9K 681L | ✓test; cls:BridgeSprintAndSessionRoutes(11m:register_corpus_hook,clear_corpus_hooks,execute_corpus_hook,peek_pending_sprint_launch,execute_claim_sprint_launch,execute_complete_sprint,execute_sprint_ledger_request,execute_reconcile_sprint,+3)
 - BridgeStatusSnapshotBuilder.py | 20.9K 507L | ✓test; cls:BridgeStatusSnapshotBuilder(13m:normalizeAccountSlot,coerceOptionalPct,coerceOptionalEpochMs,updateQuotaStatus,getQuotaStatus,collectDaemonTelemetry,collectSprintSteerStatus,buildUncached,+5)
@@ -210,7 +210,7 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 - WorkBacklogSplitter.py | 20.4K 543L | ✓test; cls:WorkBacklogSplitter(6m:resolveSourcePath,resolveWorkDir,parseBacklog,loadSplitState,planSplit,split)
 - WorkCardCatalog.py | 12.6K 331L | ✓test; cls:WorkCardCatalog(6m:resolveWorkDir,findCard,showCard,addCard,formatShowReport,formatAddReport)
 - WorkCardCodec.py | 22.1K 621L | ✓test; cls:WorkCardCodec(15m:normalizeLf,computeSha256,normalizeId,normalizeProject,normalizeProjects,extractProjectsFromProse,canonicalIdKeys,normalizeDeps,+7)
-- WorkCardLauncher.py | 14.7K 400L | ✓test; cls:WorkCardLauncher(5m:buildMvipPack,buildSprintPayload,buildHarnessArgv,launch,formatLaunchReport)
+- WorkCardLauncher.py | 15.4K 419L | ✓test; cls:WorkCardLauncher(5m:buildMvipPack,buildSprintPayload,buildHarnessArgv,launch,formatLaunchReport)
 - WorkCardReconciler.py | 17.9K 461L | ✓test; cls:WorkCardReconciler(9m:resolveWorkDir,resolveSprintsDir,resolveCompletedDoc,extractMonth,collectLedgerEvidence,parseCompletedDoc,collectEvidence,planReconcile,+1)
 - WorkIndexCompiler.py | 18.5K 508L | ✓test; cls:WorkIndexCompiler(9m:resolveWorkDir,priorityWeight,expandLockScopes,scanCards,evaluateReadiness,solveWave,selectNextWave,renderIndexMarkdown,+1)
 - WorkPortfolioCli.py | 24.6K 682L | ✓test; cls:WorkPortfolioCli(10m:buildParser,formatSplitReport,formatIndexReport,formatWaveReport,formatReconcileReport,formatShowReport,formatAddReport,formatLaunchReport,+2)
@@ -254,7 +254,7 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 - TestBridgeRequestLogFormatter.py | 11.3K 266L | cli; cls:TestBridgeRequestLogFormatter(13m)
 - TestBridgeRequestRouter.py | 7.0K 175L | cli; cls:_FakeRouterHandler(0m),TestBridgeRequestRouter(6m)
 - TestBridgeRuntimeCoordinator.py | 26.1K 623L | cli; cls:_FakeStatusHandler(2m),TestBridgeRuntimeCoordinator(16m)
-- TestBridgeSecurityGateInspector.py | 16.7K 404L | cli; cls:TestBridgeSecurityGateInspector(13m)
+- TestBridgeSecurityGateInspector.py | 17.0K 410L | cli; cls:TestBridgeSecurityGateInspector(13m)
 - TestBridgeSessionAndLeaseRoutes.py | 5.9K 147L | cli; cls:_FakeLeaseHandler(0m),TestBridgeSessionAndLeaseRoutes(5m)
 - TestBridgeSprintAndSessionRoutes.py | 32.6K 746L | cli; cls:_FakeSprintHandler(0m),TestBridgeSprintAndSessionRoutes(14m)
 - TestBridgeStatusSnapshotBuilder.py | 15.0K 346L | cli; cls:_FakeSnapHandler(2m),TestBridgeStatusSnapshotBuilder(16m)
@@ -382,7 +382,7 @@ Scope: tasks | Listed Files: 373 (20.93M) | Collapsed Cache Dirs: 4 (382 files)
 - TestWorkBacklogSplitter.py | 11.1K 273L | cli; cls:TestWorkBacklogSplitter(13m)
 - TestWorkCardCatalog.py | 8.5K 225L | cli; cls:TestWorkCardCatalog(13m)
 - TestWorkCardCodec.py | 9.8K 245L | cli; cls:TestWorkCardCodec(16m)
-- TestWorkCardLauncher.py | 11.2K 287L | cli; cls:TestWorkCardLauncher(13m)
+- TestWorkCardLauncher.py | 14.8K 382L | cli; cls:TestWorkCardLauncher(15m)
 - TestWorkCardReconciler.py | 8.4K 223L | cli; cls:TestWorkCardReconciler(7m)
 - TestWorkIndexCompiler.py | 11.9K 325L | cli; cls:TestWorkIndexCompiler(12m)
 - TestWorkPortfolioCli.py | 18.0K 528L | cli; cls:TestWorkPortfolioCli(16m)

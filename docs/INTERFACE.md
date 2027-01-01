@@ -131,7 +131,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - inspect_batch(self, raw_files: Sequence[str], batch_id: str = '', gear: str = '', target_projects: Optional[Sequence[str]] = None, sprint_id: str = '', session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None, consecutive_stream_drops: int = 0, prior_batch_files: Optional[Sequence[str]] = None, batch_prompt: str = '', batch_title: str = '', active_kv_files: Optional[Sequence[str]] = None, remaining_batches: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any] - Inspect batch files, steering notes, entropy, cards, release guards, & contract.
   - execute_request(cls, paths: WorkspacePaths, body: Mapping[str, Any]) -> Tuple[int, Dict[str, Any]] - Validate and execute a POST /batch-preflight request body.
 
-### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (700 lines, 37,895 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
+### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (725 lines, 39,246 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
 
 - Summary: Persistent southbound composer stage/send queue, <=78-col receipts, & route helpers.
 - WMC Imports: mxy.core.workspace.AtomicFileWriter (AtomicFileWriter), mxy.tasks.ExecQueueStore (ExecQueueStore), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.OsPlatformAdapter (OsPlatformAdapter), mxy.tasks.ComposerSprintSeedNormalizer (ComposerSprintSeedNormalizer), mxy.tasks.ChatAliasStore (ChatAliasStore), mxy.tasks.EmacsPromptExtractor (EmacsPromptExtractor), mxy.tasks.BridgeSecurityGateInspector (BridgeSecurityGateInspector), mxy.tasks.ExecRunner (ExecRunner)
@@ -142,7 +142,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - aliases_path(self) -> Path - Return persistent JSON path for .composer_queue/chat_aliases.json.
   - manage_aliases(self, action: str = 'aliases', alias: Optional[str] = None, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None, selector: Optional[Any] = None) -> Dict[str, Any] - Set, delete, or list persistent symbolic chat aliases.
   - format_banner_line(cls, prefix: str, detail: str, max_cols: int = MAX_BANNER_COLS) -> str - Format a single single-line notice strictly capped at <= 78 columns.
-  - enqueue_item(self, prompt: str = '', mode: str = 'stage', target: str = 'current', gear: str = 'NONE', files: Optional[Sequence[str]] = None, file_specs: Optional[Sequence[Mapping[str, Any]]] = None, pack_name: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None, focus_browser: bool = False, source_label: str = 'cli', emit_stdout: bool = True, wave_pack_rel: Optional[str] = None, model: Optional[str] = None, allow_family_switch: bool = False) -> Dict[str, Any] - Validate, persist, and log an outbound stage/send composer queue item.
+  - enqueue_item(self, prompt: str = '', mode: str = 'stage', target: str = 'current', gear: str = 'NONE', files: Optional[Sequence[str]] = None, file_specs: Optional[Sequence[Mapping[str, Any]]] = None, pack_name: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None, focus_browser: bool = False, source_label: str = 'cli', emit_stdout: bool = True, wave_pack_rel: Optional[str] = None, model: Optional[str] = None, allow_family_switch: bool = False, extra_fields: Optional[Mapping[str, Any]] = None) -> Dict[str, Any] - Validate, persist, and log an outbound stage/send composer queue item.
   - record_open_tabs(self, open_tabs: Sequence[Mapping[str, Any]], last_focused_tab_id: Optional[Any] = None) -> List[Dict[str, Any]] - Persist observed open Gemini Chrome tabs from relay heartbeats and return indexed rows.
   - list_tabs(self) -> List[Dict[str, Any]] - Return indexed open Gemini Chrome tabs (#1..#N) with active and focus markers.
   - format_tabs_lines(self, max_cols: int = MAX_BANNER_COLS) -> List[str] - Format <= 78-column human-readable lines listing open Gemini Chrome tabs.
@@ -351,7 +351,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - get_active_operation(cls, bridge_cls: Any = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None) -> Optional[Dict[str, Any]] - Read caller-matched (or oldest) active_operation snapshot for GET /status.
   - build_status_payload(cls, handler: Any, qs: Dict[str, List[str]], active_ver: Optional[int] = None) -> Dict[str, Any] - Assemble lock-free GET /status snapshot with multi-op telemetry.
 
-### tasks/lib/python/mxy/tasks/BridgeSecurityGateInspector.py (714 lines, 31,172 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeSecurityGateInspector.py))
+### tasks/lib/python/mxy/tasks/BridgeSecurityGateInspector.py (728 lines, 31,288 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeSecurityGateInspector.py))
 
 - Summary: Control-plane path guard, high-risk code scanner, base-hash, & pre-write gate.
 - WMC Imports: mxy.tasks.BridgePackAndWorkspaceRoutes (BridgePackAndWorkspaceRoutes), mxy.tasks.BridgeSessionAndLeaseRoutes (BridgeSessionAndLeaseRoutes), mxy.tasks.BridgeWorkspaceCatalog (BridgeWorkspaceCatalog), mxy.tasks.FileAttributionLedger (FileAttributionLedger), mxy.tasks.SprintStateLedger (SprintStateLedger), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.BridgePostApplyFinalizer (BridgePostApplyFinalizer), mxy.tasks.ExecQueueStore (ExecQueueStore)
@@ -361,8 +361,8 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - format_high_risk_hint(cls, findings: Sequence[Dict[str, str]]) -> str - Return a self-teaching remediation hint when high-risk findings match.
   - is_protected_control_plane_path(cls, norm_rel: str) -> bool - Return True if norm_rel is a build, runner, bridge, secret, or allowlist path.
   - is_exec_auth_token_path(cls, raw_path: Any) -> bool - Return True when raw_path points to the host-only .exec_auth_token secret.
-  - extract_client_header(cls, headers: Any) -> Tuple[Optional[str], str] - Extract first matching ChelaX or legacy Hodo client header case-insensitively.
-  - validate_client_header(cls, headers: Any) -> Tuple[bool, str] - Accept valid X-Chelax-Client or legacy X-WMC-Hodo-Client header prefixes.
+  - extract_client_header(cls, headers: Any) -> Tuple[Optional[str], str] - Extract first matching X-Chatx-Client or legacy client header.
+  - validate_client_header(cls, headers: Any) -> Tuple[bool, str] - Accept valid X-Chatx-Client or legacy client header prefixes.
   - evaluate_exec_queue_http_gate(cls, paths: WorkspacePaths, action: str, headers: Any = None) -> Optional[Tuple[int, Dict[str, Any]]] - Reject browser Origin/Sec-Fetch-Site or missing 0600 X-Wmc-Exec-Token on /exec-queue.
   - normalize_authorized_control_plane_files(cls, paths: WorkspacePaths, raw_authorized: Optional[Iterable[str]]) -> Set[str] - Normalize scoped pre-authorized paths while unconditionally excluding config/probe/*.
   - scan_python_high_risk(cls, code_text: str, allow_part_fallback: bool = False) -> List[str] - Inspect Python AST for destructive filesystem or arbitrary shell primitives.
@@ -2200,15 +2200,15 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
   - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
-### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (400 lines, 15,062 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
+### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (419 lines, 15,781 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
 
 - Summary: Direct multi-lane work-card launcher for sprint, agy, and local_farm.
 - WMC Imports: mxy.core (workspace)
 - Class WorkCardLauncher - Dispatches work cards to ChatX sprint composer-queue or magent harness.
   - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None, http_post_fn: Optional[HttpPostFn] = None, run_cmd_fn: Optional[RunCmdFn] = None) -> None - Bind zero-CWD workspace root, catalog, and injectable I/O seams.
   - buildMvipPack(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Select <= max_bytes MVIP router files for card target_projects.
-  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Build /composer-queue enqueue payload with right-docked hints.
-  - buildHarnessArgv(self, card: Mapping[str, Any], via: str) -> List[str] - Build zero-CWD magent harness run argv with --verify.
+  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Build /composer-queue enqueue payload with Stage-0 seed state.
+  - buildHarnessArgv(self, card: Mapping[str, Any], via: str) -> List[str] - Build zero-CWD magent harness run argv with --provider and --verify.
   - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
   - formatLaunchReport(cls, result: Mapping[str, Any]) -> str - Render a concise zero-backtick ASCII launch receipt or preview.
 

@@ -71,8 +71,22 @@ class BridgeSecurityGateInspector:
         r"SPRINT_UPDATE|READ|PROBE|EXEC|MEM)\b",
         re.MULTILINE,
     )
-    CLIENT_HEADER_NAMES: Tuple[str, ...] = ("X-Chelax-Client", "X-WMC-Hodo-Client")
-    ALLOWED_CLIENT_PREFIXES: Tuple[str, ...] = ("chelax", "gemx", "openclaw", "hodo", "gemclaw", "farm", "local-farm")
+    CLIENT_HEADER_NAMES: Tuple[str, ...] = (
+        "X-Chatx-Client",
+        "X-Chelax-Client",
+        "X-WMC-Hodo-Client",
+    )
+    ALLOWED_CLIENT_PREFIXES: Tuple[str, ...] = (
+        "chatx",
+        "mxy",
+        "chelax",
+        "gemx",
+        "openclaw",
+        "hodo",
+        "gemclaw",
+        "farm",
+        "local-farm",
+    )
 
     @classmethod
     def strip_mixed_generated_doc_blocks(
@@ -195,7 +209,7 @@ class BridgeSecurityGateInspector:
 
     @classmethod
     def extract_client_header(cls, headers: Any) -> Tuple[Optional[str], str]:
-        """Extract first matching ChelaX or legacy Hodo client header case-insensitively."""
+        """Extract first matching X-Chatx-Client or legacy client header."""
         if headers is None:
             return None, ""
         hdr_items = headers.items() if hasattr(headers, "items") else ()
@@ -208,7 +222,7 @@ class BridgeSecurityGateInspector:
 
     @classmethod
     def validate_client_header(cls, headers: Any) -> Tuple[bool, str]:
-        """Accept valid X-Chelax-Client or legacy X-WMC-Hodo-Client header prefixes."""
+        """Accept valid X-Chatx-Client or legacy client header prefixes."""
         _hdr_name, val = cls.extract_client_header(headers)
         if val.lower().startswith(cls.ALLOWED_CLIENT_PREFIXES):
             return True, val

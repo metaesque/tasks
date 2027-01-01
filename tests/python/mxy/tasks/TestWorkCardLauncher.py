@@ -97,6 +97,36 @@ class TestWorkCardLauncher(unittest.TestCase):
         dropped_paths = [d["path"] for d in mvip["dropped_files"]]
         self.assertEqual(dropped_paths, ["tasks/docs/DESIGN.md"])
 
+    def test_buildMvipPack_overlay(self) -> None:
+        """Map symlinked private overlay cards to config/local/work/... paths."""
+        with tempfile.TemporaryDirectory() as ov_tmp:
+            ov_cfg = Path(ov_tmp).resolve() / "local" / "config"
+            ov_work = ov_cfg / "work"
+            ov_work.mkdir(parents=True, exist_ok=True)
+            ws_root = Path(ov_tmp).resolve() / "ws"
+            for rel in ("AGENTS.md", "tasks/docs/AGENTS.md"):
+                p = ws_root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("# Doc\n", encoding="utf-8")
+            (ws_root / "config").mkdir(parents=True, exist_ok=True)
+            (ws_root / "config" / "local").symlink_to(
+                ov_cfg, target_is_directory=True
+            )
+            env = {"METAXY_ROOT": str(Path(ov_tmp).resolve())}
+            cat = WorkCardCatalog(
+                projects_root=ws_root, work_dir=ov_work, environ=env
+            )
+            cat.addCard(
+                "OV-CARD-1", "Overlay Path Check", target_projects=["tasks"]
+            )
+            launcher = WorkCardLauncher(
+                projects_root=ws_root, work_dir=ov_work, environ=env
+            )
+            mvip = launcher.buildMvipPack(cat.showCard("OV-CARD-1"))
+            self.assertTrue(
+                "config/local/work/active/tasks/OV-CARD-1.md" in mvip["files"]
+            )
+
     def test_buildSprintPayload(self) -> None:
         """Build Turn-1 Recon payload with sprint_id and right-docked hints."""
         launcher = WorkCardLauncher(
@@ -120,7 +150,7 @@ class TestWorkCardLauncher(unittest.TestCase):
         )
 
     def test_buildHarnessArgv(self) -> None:
-        """Build zero-CWD magent harness run argv with --verify flag."""
+        """Build zero-CWD magent harness run argv with --provider and --verify."""
         launcher = WorkCardLauncher(
             projects_root=self.root, work_dir=self.work_dir
         )
@@ -129,8 +159,8 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertTrue(argv[1].endswith("agent/bin/magent.py"))
         self.assertEqual(argv[2:4], ["harness", "run"])
         self.assertTrue("--verify" in argv)
-        self.assertTrue("--backend" in argv and "local_farm" in argv)
-        self.assertTrue("--sprint-id" in argv and "WORK-DEMO-1" in argv)
+        self.assertTrue("--provider" in argv and "local_farm" in argv)
+        self.assertTrue("--add-dir" in argv)
 
     def test_launch_sprint(self) -> None:
         """POST MVIP sprint payload to 127.0.0.1:8766/composer-queue."""
@@ -268,6 +298,71 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertFalse("`" in farm_txt)
         self.assertTrue("via local_farm (dispatched)" in farm_txt)
         self.assertTrue("exit    : 0" in farm_txt)
+
+    def test_flow_composerEnqueue(self) -> None:
+        """Validate X-Chatx-Client header and preserve sprint seed metadata."""
+        import io
+        from unittest import mock
+        from mxy.tasks.BridgeComposerQueueService import (
+            BridgeComposerQueueService,
+        )
+        from mxy.tasks.BridgeSecurityGateInspector import (
+            BridgeSecurityGateInspector,
+        )
+        from mxy.tasks.WorkspacePaths import WorkspacePaths
+
+        seen_hdrs: Dict[str, str] = {}
+
+        class _FakeResp:
+            status = 200
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *_a: Any) -> None:
+                return None
+
+            @staticmethod
+            def read() -> bytes:
+                return b'{"ok": true}'
+
+        def fakeOpen(req: Any, timeout: float = 0.0) -> _FakeResp:
+            _ = timeout
+            for k, v in req.header_items():
+                seen_hdrs[k] = v
+            return _FakeResp()
+
+        with mock.patch("urllib.request.urlopen", side_effect=fakeOpen):
+            st, pay = WorkCardLauncher._defaultHttpPost(
+                "http://127.0.0.1:8766/composer-queue", {"action": "peek"}
+            )
+        self.assertEqual(st, 200)
+        self.assertTrue(pay["ok"])
+        ok_hdr, val = BridgeSecurityGateInspector.validate_client_header(
+            seen_hdrs
+        )
+        self.assertTrue(ok_hdr, val)
+        self.assertEqual(val, "mxy-work-launch")
+
+        launcher = WorkCardLauncher(
+            projects_root=self.root, work_dir=self.work_dir
+        )
+        payload = launcher.buildSprintPayload(
+            self.catalog.showCard("WORK-DEMO-1")
+        )
+        wpaths = WorkspacePaths(projects_root=self.root)
+        wpaths.ensure_dirs()
+        q_code, q_res = BridgeComposerQueueService.execute_composer_queue_request(
+            wpaths, payload, stdout=io.StringIO()
+        )
+        self.assertEqual(q_code, 200, q_res)
+        item = q_res["item"]
+        self.assertTrue(item["start_sprint_discovery"])
+        self.assertEqual(item["sprint_id"], "WORK-DEMO-1")
+        self.assertEqual(
+            item["seed_discovery_state"]["seedManifest"]["sprint_id"],
+            "WORK-DEMO-1",
+        )
 
     def test_flow_ooStyleHygiene(self) -> None:
         """Verify WorkCardLauncher passes OO and OrwStyle verifiers."""

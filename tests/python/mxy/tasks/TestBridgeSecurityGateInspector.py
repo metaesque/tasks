@@ -132,7 +132,17 @@ class TestBridgeSecurityGateInspector(unittest.TestCase):
             self.assertIsNone(ok_tok)
 
     def test_extract_client_header_chelax(self) -> None:
-        """Prefers X-Chelax-Client over legacy X-WMC-Hodo-Client case-insensitively."""
+        """Prefer X-Chatx-Client over legacy X-Chelax-Client and X-WMC-Hodo-Client."""
+        self.assertEqual(
+            BridgeSecurityGateInspector.extract_client_header({"x-chatx-client": "chatx-cli"}),
+            ("X-Chatx-Client", "chatx-cli"),
+        )
+        self.assertEqual(
+            BridgeSecurityGateInspector.extract_client_header(
+                {"X-Chelax-Client": "chelax-v1", "X-Chatx-Client": "mxy-work-launch"}
+            ),
+            ("X-Chatx-Client", "mxy-work-launch"),
+        )
         self.assertEqual(
             BridgeSecurityGateInspector.extract_client_header({"x-chelax-client": "chelax-cli"}),
             ("X-Chelax-Client", "chelax-cli"),
@@ -141,26 +151,22 @@ class TestBridgeSecurityGateInspector(unittest.TestCase):
             BridgeSecurityGateInspector.extract_client_header({"X-WMC-Hodo-Client": "gemx-v1"}),
             ("X-WMC-Hodo-Client", "gemx-v1"),
         )
-        self.assertEqual(
-            BridgeSecurityGateInspector.extract_client_header(
-                {"X-WMC-Hodo-Client": "gemx-v1", "X-Chelax-Client": "chelax-v1"}
-            ),
-            ("X-Chelax-Client", "chelax-v1"),
-        )
         self.assertEqual(BridgeSecurityGateInspector.extract_client_header({}), (None, ""))
 
     def test_validate_client_header_accepts(self) -> None:
-        """Accepts X-Chelax-Client and legacy X-WMC-Hodo-Client prefixes and rejects others."""
+        """Accept X-Chatx-Client (chatx/mxy) and legacy headers while rejecting others."""
         for hdrs in (
+            {"X-Chatx-Client": "chatx-v1"},
+            {"X-Chatx-Client": "mxy-work-launch"},
             {"X-Chelax-Client": "chelax-cli"},
             {"X-Chelax-Client": "gemx-v1"},
             {"X-WMC-Hodo-Client": "hodo-emacs-cli"},
         ):
             ok, detail = BridgeSecurityGateInspector.validate_client_header(hdrs)
             self.assertTrue(ok, detail)
-        ok_bad, err_bad = BridgeSecurityGateInspector.validate_client_header({"X-Chelax-Client": "evil-bot"})
+        ok_bad, err_bad = BridgeSecurityGateInspector.validate_client_header({"X-Chatx-Client": "evil-bot"})
         self.assertFalse(ok_bad)
-        self.assertTrue("X-Chelax-Client" in err_bad and "X-WMC-Hodo-Client" in err_bad)
+        self.assertTrue("X-Chatx-Client" in err_bad and "X-Chelax-Client" in err_bad)
 
     def test_scan_python_high_risk_and_js_sh(self) -> None:
         py_risky = (

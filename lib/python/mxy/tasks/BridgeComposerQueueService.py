@@ -205,12 +205,35 @@ class BridgeComposerQueueService:
             eff_model, eff_slug = hr["model"], hr["model_slug"]
         return clean_prompt, eff_gear, eff_model, eff_slug, bool(allow_family_switch or eff_model)
 
+    @staticmethod
+    def _extract_launch_extras(body: Mapping[str, Any]) -> Dict[str, Any]:
+        """Extract validated sprint-discovery and window metadata from body."""
+        extras: Dict[str, Any] = {}
+        if body.get("start_sprint_discovery") or body.get("startSprintDiscovery"):
+            extras["start_sprint_discovery"] = True
+        for str_key in ("sprint_id", "title", "autonomy_mode", "window_dock"):
+            val = body.get(str_key)
+            if isinstance(val, str) and val.strip():
+                extras[str_key] = val.strip()
+        projs = body.get("target_projects")
+        if isinstance(projs, list):
+            extras["target_projects"] = [str(p).strip() for p in projs if str(p).strip()]
+        max_disc = body.get("max_discovery_turns")
+        if isinstance(max_disc, int) and not isinstance(max_disc, bool):
+            extras["max_discovery_turns"] = max(0, min(3, max_disc))
+        for map_key in ("seed_discovery_state", "window_hints"):
+            m_val = body.get(map_key)
+            if isinstance(m_val, Mapping):
+                extras[map_key] = dict(m_val)
+        return extras
+
     def enqueue_item(
         self, prompt: str = "", mode: str = "stage", target: str = "current", gear: str = "NONE",
         files: Optional[Sequence[str]] = None, file_specs: Optional[Sequence[Mapping[str, Any]]] = None,
         pack_name: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None,
         focus_browser: bool = False, source_label: str = "cli", emit_stdout: bool = True,
         wave_pack_rel: Optional[str] = None, model: Optional[str] = None, allow_family_switch: bool = False,
+        extra_fields: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Validate, persist, and log an outbound stage/send composer queue item."""
         eff_target_in, eff_scope_in, eff_tab_in, alias_slug = self._resolve_target_alias(target, chat_scope, tab_id)
@@ -225,6 +248,7 @@ class BridgeComposerQueueService:
         eff_mode, eff_target, eff_prompt = norm["mode"], norm["target"], norm["prompt"]
         resolved_specs = norm["file_specs"]
         target_selector = f"alias:{alias_slug}" if alias_slug else norm["target_selector"]
+        merged_extras = {**(dict(extra_fields) if extra_fields else {}), **norm["extra_fields"]}
         with self._GLOBAL_LOCK:
             state = self._load_unlocked()
             seq = int(state["next_seq"])
@@ -241,7 +265,7 @@ class BridgeComposerQueueService:
                 "chat_scope": norm["chat_scope"], "tab_id": norm["tab_id"],
                 "focus_browser": bool(focus_browser), "source_label": str(source_label or "cli"),
                 "created_at": now_iso, "updated_at": now_iso, "claimed_at_epoch": None,
-                "resolved_tab_id": None, "receipt": None, **norm["extra_fields"],
+                "resolved_tab_id": None, "receipt": None, **merged_extras,
             }
             state["items"].append(record)
             self._save_unlocked(state)
@@ -613,6 +637,7 @@ class BridgeComposerQueueService:
                     wave_pack_rel=str(body["wave_pack_rel"]) if body.get("wave_pack_rel") else None,
                     model=str(body["model"]).strip() if body.get("model") else None,
                     allow_family_switch=bool(body.get("allow_family_switch") or body.get("allowFamilySwitch")),
+                    extra_fields=cls._extract_launch_extras(body),
                 )
                 return 200, {"ok": True, "item": item, "summary": svc.peek_status_summary()}
             if action == "claim":
