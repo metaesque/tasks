@@ -16,7 +16,7 @@ class ComposerSprintSeedNormalizer:
     """Normalizes /composer-queue items and pre-seeded [SPRINT] wave manifests."""
 
     VALID_MODES = ("stage", "send")
-    VALID_TARGETS = ("current", "new")
+    VALID_TARGETS = ("current", "new", "window")
     VALID_GEARS = ("XHIGH", "HIGH", "MED", "LOW", "NONE")
     _LEADING_GEAR_RE = re.compile(
         r"^\[\s*(?:XHIGH|HIGH|MED|LOW|NONE)\s*\][ \t]*(?:\n+)?",
@@ -113,7 +113,8 @@ class ComposerSprintSeedNormalizer:
         eff_target = str(target or "current").strip().lower()
         if eff_target not in cls.VALID_TARGETS:
             raise ValueError(
-                f"Unsupported composer target '{target}' (expected current or new)."
+                f"Unsupported composer target '{target}' "
+                "(expected current, new, or window)."
             )
         eff_gear = str(gear or "NONE").strip().strip("[]").upper() or "NONE"
         if eff_gear == "MEDIUM":
@@ -142,15 +143,16 @@ class ComposerSprintSeedNormalizer:
             if chat_scope and str(chat_scope).strip()
             else None
         )
-        selector = (
-            "new_tab"
-            if eff_target == "new"
-            else (
-                f"tab:{norm_tab}"
-                if norm_tab is not None
-                else (f"scope:{norm_scope}" if norm_scope else "last_focused")
-            )
-        )
+        if eff_target == "window":
+            selector = "new_window"
+        elif eff_target == "new":
+            selector = "new_tab"
+        elif norm_tab is not None:
+            selector = f"tab:{norm_tab}"
+        elif norm_scope:
+            selector = f"scope:{norm_scope}"
+        else:
+            selector = "last_focused"
         return (
             eff_mode,
             eff_target,

@@ -145,7 +145,13 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.assertEqual(l_args.subcommand, "launch")
         self.assertEqual(l_args.via, "local_farm")
         self.assertTrue(l_args.dry_run)
+        self.assertFalse(l_args.same_window)
         self.assertEqual(l_args.bridge_url, "http://127.0.0.1:9999")
+
+        tab_args = parser.parse_args(["launch", "W-NEW", "--tab"])
+        self.assertTrue(tab_args.same_window)
+        sw_args = parser.parse_args(["launch", "W-NEW", "--same-window"])
+        self.assertTrue(sw_args.same_window)
 
     def test_formatWaveReport(self) -> None:
         """Render modality badge and relative card path without backticks."""

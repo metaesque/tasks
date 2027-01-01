@@ -34,8 +34,9 @@ class VcsConfigStore:
     DEFAULT_CONFIG: Dict[str, Any] = {
         "schema_version": 1,
         "default_provider": "github",
-        "auto_seal_on_complete": False,
-        "auto_ff_main": False,
+        "auto_seal_on_complete": True,
+        "auto_ff_main": True,
+        "auto_push_on_complete": False,
         "branch_prefix": "sprint/",
         "author_name": "MetaClaw Sprint Sealer",
         "author_email": "metaclaw@localhost",
@@ -112,6 +113,7 @@ class VcsConfigStore:
             "default_provider",
             "auto_seal_on_complete",
             "auto_ff_main",
+            "auto_push_on_complete",
             "branch_prefix",
             "author_name",
             "author_email",
@@ -151,11 +153,15 @@ class VcsConfigStore:
 
     def isAutoSealEnabled(self) -> bool:
         """Return True when Stage-4 completion auto-sealing is enabled."""
-        return bool(self.loadConfig().get("auto_seal_on_complete", False))
+        return bool(self.loadConfig().get("auto_seal_on_complete", True))
 
     def isAutoFfMainEnabled(self) -> bool:
         """Return True when clean main fast-forward is enabled by default."""
-        return bool(self.loadConfig().get("auto_ff_main", False))
+        return bool(self.loadConfig().get("auto_ff_main", True))
+
+    def isAutoPushEnabled(self) -> bool:
+        """Return True when Stage-4 auto-push to remote is enabled."""
+        return bool(self.loadConfig().get("auto_push_on_complete", False))
 
     def formatBranchName(self, sprint_id: str) -> str:
         """Format canonical per-sprint branch name such as sprint/<sprint_id>."""

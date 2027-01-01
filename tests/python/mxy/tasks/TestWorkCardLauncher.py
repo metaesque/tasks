@@ -80,6 +80,31 @@ class TestWorkCardLauncher(unittest.TestCase):
         )
         self.assertEqual(mvip["dropped_files"], [])
 
+    def test_buildMvipPack_inventory(self) -> None:
+        """Order INVENTORY.md and WORKSPACE_INTERFACE.md ahead of DESIGN.md."""
+        (self.root / "tasks" / "docs" / "INVENTORY.md").write_text(
+            "# Tasks Inventory\n- WorkCardLauncher.py | 419L\n",
+            encoding="utf-8",
+        )
+        (self.root / "WORKSPACE_INTERFACE.md").write_text(
+            "# Workspace Router\n", encoding="utf-8"
+        )
+        launcher = WorkCardLauncher(
+            projects_root=self.root, work_dir=self.work_dir
+        )
+        mvip = launcher.buildMvipPack(self.catalog.showCard("WORK-DEMO-1"))
+        files = mvip["files"]
+        self.assertTrue("tasks/docs/INVENTORY.md" in files)
+        self.assertTrue("WORKSPACE_INTERFACE.md" in files)
+        self.assertLess(
+            files.index("tasks/docs/INVENTORY.md"),
+            files.index("WORKSPACE_INTERFACE.md"),
+        )
+        self.assertLess(
+            files.index("WORKSPACE_INTERFACE.md"),
+            files.index("tasks/docs/DESIGN.md"),
+        )
+
     def test_buildMvipPack_cap(self) -> None:
         """Drop oversized optional DESIGN.md to honor <= 75 KB MVIP ceiling."""
         big_design = self.root / "tasks" / "docs" / "DESIGN.md"
@@ -128,26 +153,49 @@ class TestWorkCardLauncher(unittest.TestCase):
             )
 
     def test_buildSprintPayload(self) -> None:
-        """Build Turn-1 Recon payload with sprint_id and right-docked hints."""
+        """Build 4 Neon MED Recon payload with right-window default and opt-out."""
         launcher = WorkCardLauncher(
             projects_root=self.root, work_dir=self.work_dir
         )
         card = self.catalog.showCard("WORK-DEMO-1")
+        no_tpl = launcher.buildSprintPayload(card)
+        self.assertTrue(no_tpl["prompt"].startswith("/neon med\n# WORK-DEMO-1"))
+
+        tpl = self.root / "config" / "prompts" / "sprint_recon.md"
+        tpl.parent.mkdir(parents=True, exist_ok=True)
+        tpl.write_text(
+            "[MED]\n\n### RECON TEMPLATE\n\n{{TASK_DESCRIPTION}}\n",
+            encoding="utf-8",
+        )
         payload = launcher.buildSprintPayload(card)
         self.assertEqual(payload["action"], "enqueue")
         self.assertEqual(payload["mode"], "send")
-        self.assertEqual(payload["target"], "new")
+        self.assertEqual(payload["target"], "window")
+        self.assertEqual(payload["spawn_mode"], "right_docked_window")
         self.assertEqual(payload["gear"], "MED")
+        self.assertEqual(payload["tier"], "mechanical")
+        self.assertEqual(payload["model"], "4 Neon")
+        self.assertTrue(payload["allow_family_switch"])
         self.assertEqual(payload["sprint_id"], "WORK-DEMO-1")
         self.assertTrue(payload["start_sprint_discovery"])
         self.assertEqual(payload["window_dock"], "right")
-        self.assertEqual(payload["window_hints"]["dock"], "right")
+        self.assertTrue(payload["window_hints"]["new_window"])
+        seed = payload["seed_discovery_state"]["seedManifest"]
+        self.assertEqual(seed["tier"], "mechanical")
+        self.assertEqual(seed["model"], "4 Neon")
+        self.assertTrue(payload["prompt"].startswith("/neon med\n[MED]"))
+        self.assertTrue("RECON TEMPLATE" in payload["prompt"])
         self.assertTrue(
             "Authoritative sprint_id: WORK-DEMO-1" in payload["prompt"]
         )
         self.assertLessEqual(
             len(payload["pack_name"]), WorkCardLauncher.MAX_PACK_NAME_CHARS
         )
+
+        same_win = launcher.buildSprintPayload(card, same_window=True)
+        self.assertEqual(same_win["target"], "new")
+        self.assertEqual(same_win["spawn_mode"], "same_window_tab")
+        self.assertFalse(same_win["window_hints"]["new_window"])
 
     def test_buildHarnessArgv(self) -> None:
         """Build zero-CWD magent harness run argv with --provider and --verify."""
@@ -300,7 +348,7 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertTrue("exit    : 0" in farm_txt)
 
     def test_flow_composerEnqueue(self) -> None:
-        """Validate X-Chatx-Client header and preserve sprint seed metadata."""
+        """Validate X-Chatx-Client, target=window claim, and 4 Neon MED routing."""
         import io
         from unittest import mock
         from mxy.tasks.BridgeComposerQueueService import (
@@ -357,12 +405,25 @@ class TestWorkCardLauncher(unittest.TestCase):
         )
         self.assertEqual(q_code, 200, q_res)
         item = q_res["item"]
+        self.assertEqual(item["target"], "window")
+        self.assertEqual(item["target_selector"], "new_window")
+        self.assertEqual(item["spawn_mode"], "right_docked_window")
+        self.assertEqual(item["tier"], "mechanical")
+        self.assertEqual(item["model"], "4 Neon")
+        self.assertTrue(item["allow_family_switch"])
         self.assertTrue(item["start_sprint_discovery"])
         self.assertEqual(item["sprint_id"], "WORK-DEMO-1")
         self.assertEqual(
             item["seed_discovery_state"]["seedManifest"]["sprint_id"],
             "WORK-DEMO-1",
         )
+        c_code, c_res = BridgeComposerQueueService.execute_composer_queue_request(
+            wpaths,
+            {"action": "claim", "open_tabs": [], "last_focused_tab_id": None},
+            stdout=io.StringIO(),
+        )
+        self.assertEqual(c_code, 200)
+        self.assertEqual((c_res["item"] or {})["item_id"], item["item_id"])
 
     def test_flow_ooStyleHygiene(self) -> None:
         """Verify WorkCardLauncher passes OO and OrwStyle verifiers."""

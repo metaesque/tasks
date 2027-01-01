@@ -112,9 +112,9 @@ class TestBridgeSprintAndSessionRoutes(unittest.TestCase):
             req_session_id="gemx:101",
             req_tab_id=101,
         )
-        self.assertTrue(handled)
-        self.assertEqual(handler.responses[-1][0], 200)
-        self.assertTrue(self.paths.last_sprint_actions_path.is_file())
+        self.assertTrue(handled and self.paths.last_sprint_actions_path.is_file())
+        c_done, r_done, _ = handler.responses[-1]
+        self.assertTrue(c_done == 200 and "bak_cleanup" in r_done and "work_reconcile" in r_done and "vcs_seal" in r_done)
 
     def test_execute_complete_sprint_accumulates_runbook(self) -> None:
         """Accumulates completed sprints into OPERATOR_RUNBOOK.md without overwriting."""

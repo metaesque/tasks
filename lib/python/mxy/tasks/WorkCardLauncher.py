@@ -32,6 +32,12 @@ class WorkCardLauncher:
         "AGENTS.md",
         "config/prompts/profiles/gemini_web.md",
     )
+    RECON_TEMPLATE_REL: str = "config/prompts/sprint_recon.md"
+    RECON_TIER: str = "mechanical"
+    RECON_MODEL: str = "4 Neon"
+    RECON_HOME_ROW: str = "/neon med"
+    SPAWN_RIGHT_WINDOW: str = "right_docked_window"
+    SPAWN_SAME_WINDOW: str = "same_window_tab"
 
     def __init__(
         self,
@@ -137,8 +143,8 @@ class WorkCardLauncher:
         return f"{slug[:max_stem]}.txt"
 
     @classmethod
-    def _buildReconPrompt(cls, card: Mapping[str, Any]) -> str:
-        """Build backtick-free Turn-1 Recon prompt preserving sprint_id."""
+    def _buildTaskDesc(cls, card: Mapping[str, Any]) -> str:
+        """Build concise <= 500-char backtick-free objective preserving sprint_id."""
         work_id = str(card.get("id") or "WORK").strip()
         title = str(card.get("title") or work_id).replace("`", "").strip()
         projs = list(card.get("target_projects") or [])
@@ -154,11 +160,27 @@ class WorkCardLauncher:
             f"# Sprint {work_id}: {title}",
             (
                 f"Implement work card {card_rel} scoped to {scope_str}. "
-                "Run Turn-1 Recon to locate target files, line headroom, "
-                "and 1:1 tests before emitting the Sprint Blueprint."
+                "Locate target files, OO headroom, and 1:1 tests."
             ),
         ]
         return "\n".join(lines)
+
+    def _loadReconTemplate(self) -> str:
+        """Load tracked config/prompts/sprint_recon.md template when present."""
+        tpl_path = self.projects_root / self.RECON_TEMPLATE_REL
+        if tpl_path.is_file():
+            raw = tpl_path.read_text(encoding="utf-8").strip()
+            if "{{TASK_DESCRIPTION}}" in raw:
+                return raw.replace("`", "")
+        return "{{TASK_DESCRIPTION}}"
+
+    def _buildReconPrompt(self, card: Mapping[str, Any]) -> str:
+        """Render /neon med Turn-1 Recon prompt from sprint_recon.md template."""
+        task_desc = self._buildTaskDesc(card)
+        body = self._loadReconTemplate().replace(
+            "{{TASK_DESCRIPTION}}", task_desc
+        )
+        return f"{self.RECON_HOME_ROW}\n{body}"
 
     def _resolveAbsPath(self, ref: str) -> Path:
         """Resolve a workspace-relative or absolute file reference."""
@@ -184,6 +206,9 @@ class WorkCardLauncher:
         optional: List[str] = []
         for proj in projs:
             optional.append(f"{proj}/Makefile")
+            optional.append(f"{proj}/docs/INVENTORY.md")
+        optional.append("WORKSPACE_INTERFACE.md")
+        for proj in projs:
             optional.append(f"{proj}/docs/DESIGN.md")
 
         selected: List[str] = []
@@ -222,13 +247,22 @@ class WorkCardLauncher:
         self,
         card: Mapping[str, Any],
         max_bytes: int = MAX_MVIP_BYTES,
+        *,
+        same_window: bool = False,
     ) -> Dict[str, Any]:
-        """Build /composer-queue enqueue payload with Stage-0 seed state."""
+        """Build /composer-queue enqueue payload with 4 Neon MED Recon seed."""
+        # TODO(mxy): shim-sunset — drop legacy window_dock once external callers read target/spawn_mode [when: CLI-HIERARCHY]
         work_id = str(card.get("id") or "WORK").strip()
         title = str(card.get("title") or work_id)
         projs = WorkCardCodec.normalizeProjects(card.get("target_projects"))
         mvip = self.buildMvipPack(card, max_bytes=max_bytes)
+        task_desc = self._buildTaskDesc(card)
         prompt_txt = self._buildReconPrompt(card)
+        target = "new" if same_window else "window"
+        spawn_mode = (
+            self.SPAWN_SAME_WINDOW if same_window else self.SPAWN_RIGHT_WINDOW
+        )
+        dock = "same_window" if same_window else "right"
         seed_manifest = {
             "sprint_id": work_id,
             "title": title,
@@ -236,13 +270,18 @@ class WorkCardLauncher:
             "autonomy_mode": "yolo",
             "max_discovery_turns": 1,
             "gear": "MED",
-            "prompt": prompt_txt,
+            "tier": self.RECON_TIER,
+            "model": self.RECON_MODEL,
+            "prompt": task_desc,
         }
         return {
             "action": "enqueue",
             "mode": "send",
-            "target": "new",
+            "target": target,
             "gear": "MED",
+            "tier": self.RECON_TIER,
+            "model": self.RECON_MODEL,
+            "allow_family_switch": True,
             "pack_name": self._formatPackName(work_id),
             "files": mvip["files"],
             "prompt": prompt_txt,
@@ -258,12 +297,15 @@ class WorkCardLauncher:
                 "autonomyMode": "yolo",
                 "maxDiscoveryTurns": 1,
                 "gear": "MED",
+                "tier": self.RECON_TIER,
+                "model": self.RECON_MODEL,
             },
-            "window_dock": "right",
+            "spawn_mode": spawn_mode,
+            "window_dock": dock,
             "window_hints": {
-                "dock": "right",
-                "position": "right",
-                "new_window": True,
+                "dock": dock,
+                "position": "tab" if same_window else "right",
+                "new_window": not same_window,
             },
             "mvip_bytes": mvip["total_bytes"],
             "mvip_max_bytes": mvip["max_bytes"],
@@ -295,7 +337,7 @@ class WorkCardLauncher:
         ]
         for proj in projs:
             argv.extend(["--add-dir", str(self.projects_root / proj)])
-        argv.extend(["--prompt", self._buildReconPrompt(card)])
+        argv.extend(["--prompt", self._buildTaskDesc(card)])
         return argv
 
     def _dispatchSprint(
@@ -303,16 +345,22 @@ class WorkCardLauncher:
         card: Mapping[str, Any],
         bridge_url: str,
         dry_run: bool,
+        *,
+        same_window: bool = False,
     ) -> Dict[str, Any]:
         """Preview or POST sprint payload to /composer-queue."""
         endpoint = bridge_url.rstrip("/") + self.COMPOSER_QUEUE_ROUTE
-        payload = self.buildSprintPayload(card)
+        payload = self.buildSprintPayload(card, same_window=same_window)
         base: Dict[str, Any] = {
             "ok": True,
             "id": card["id"],
             "via": "sprint",
             "dry_run": bool(dry_run),
             "endpoint": endpoint,
+            "target": payload["target"],
+            "spawn_mode": payload["spawn_mode"],
+            "tier": payload["tier"],
+            "model": payload["model"],
             "pack_name": payload["pack_name"],
             "files": payload["files"],
             "mvip_bytes": payload["mvip_bytes"],
@@ -370,6 +418,7 @@ class WorkCardLauncher:
         via: str = "sprint",
         *,
         dry_run: bool = False,
+        same_window: bool = False,
         bridge_url: str = DEFAULT_BRIDGE_URL,
         work_dir: Optional[Path | str] = None,
     ) -> Dict[str, Any]:
@@ -382,7 +431,9 @@ class WorkCardLauncher:
             )
         card = self._catalog.showCard(work_id, work_dir=work_dir)
         if clean_via == "sprint":
-            return self._dispatchSprint(card, bridge_url, dry_run=dry_run)
+            return self._dispatchSprint(
+                card, bridge_url, dry_run=dry_run, same_window=same_window
+            )
         return self._dispatchHarness(card, clean_via, dry_run=dry_run)
 
     @classmethod

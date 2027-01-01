@@ -328,6 +328,13 @@ class WorkPortfolioCli:
             help="Execution lane: sprint, agy, or local_farm (default sprint).",
         )
         p_launch.add_argument(
+            "--same-window",
+            "--tab",
+            dest="same_window",
+            action="store_true",
+            help="Open sprint chat in a same-window tab instead of right window.",
+        )
+        p_launch.add_argument(
             "--dry-run",
             action="store_true",
             help="Preview MVIP pack or harness command without dispatching.",
@@ -658,6 +665,7 @@ class WorkPortfolioCli:
             args.work_id,
             via=args.via,
             dry_run=bool(args.dry_run),
+            same_window=bool(getattr(args, "same_window", False)),
             bridge_url=args.bridge_url,
             work_dir=args.work_dir,
         )

@@ -301,6 +301,9 @@ class TestSprintGitSealer(unittest.TestCase):
         self.assertEqual(st["active_branch"], "main")
         self.assertEqual(st["provider"], "github")
         self.assertEqual(st["remote"], "origin")
+        self.assertTrue(st["auto_seal_on_complete"])
+        self.assertTrue(st["auto_ff_main"])
+        self.assertFalse(st["auto_push_on_complete"])
         self.assertEqual(st["total_seals"], 0)
 
     def test_sealSprint_author(self) -> None:

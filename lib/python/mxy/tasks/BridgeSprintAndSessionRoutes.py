@@ -161,13 +161,7 @@ class BridgeSprintAndSessionRoutes:
 
         clean_sid = str(sprint_id or "").strip()
         if not clean_sid:
-            return {
-                "ok": True,
-                "skipped": True,
-                "reason": "empty_sprint_id",
-                "bumped": [],
-                "updated_files": [],
-            }
+            return {"ok": True, "skipped": True, "reason": "empty_sprint_id", "bumped": [], "updated_files": []}
         root_paths = paths.with_scope(None)
         try:
             ledger = cls._make_sprint_ledger(
@@ -176,20 +170,10 @@ class BridgeSprintAndSessionRoutes:
             attr = FileAttributionLedger(root_paths)
             rel_paths = attr.list_sprint_paths(clean_sid)
             return ProjectSemverBumper(root_paths).autoBumpSprintProjects(
-                clean_sid,
-                ledger=ledger,
-                attr_ledger=attr,
-                rel_paths=rel_paths,
+                clean_sid, ledger=ledger, attr_ledger=attr, rel_paths=rel_paths
             )
         except Exception as exc:
-            return {
-                "ok": False,
-                "skipped": True,
-                "sprint_id": clean_sid,
-                "bumped": [],
-                "updated_files": [],
-                "error": str(exc),
-            }
+            return {"ok": False, "skipped": True, "sprint_id": clean_sid, "bumped": [], "updated_files": [], "error": str(exc)}
 
     @classmethod
     def _maybe_auto_seal_sprint(
@@ -614,16 +598,26 @@ class BridgeSprintAndSessionRoutes:
     def _handle_complete_sprint_route(
         cls, handler: Any, body: Dict[str, Any], origin: str, req_session_id: Any, req_tab_id: Any
     ) -> None:
-        """Execute POST /complete-sprint, mark COMPLETED, and release leases."""
+        """Execute POST /complete-sprint, mark COMPLETED, finish, & release leases."""
+        from .SprintCompletionFinisher import SprintCompletionFinisher
+
         bridge_cls, is_verb = type(handler), bool(getattr(handler, "verbose", False))
         sid_done = str(body.get("sprint_id") or "")
         fn = getattr(handler, "execute_complete_sprint", None)
         kw: Dict[str, Any] = dict(sprint_id=sid_done, title=str(body.get("title") or ""), manual_actions=body.get("manual_actions"), completed_batches=body.get("completed_batches"), verbose=is_verb)
-        if "auto_seal" in body:
-            kw["auto_seal"] = bool(body.get("auto_seal"))
-        code, resp = fn(handler.paths, **kw) if callable(fn) else cls.execute_complete_sprint(handler.paths, bridge_cls=bridge_cls, **kw)
+        use_custom = callable(fn) and getattr(fn, "__qualname__", "") != "HodoBridgeHandler.execute_complete_sprint"
+        code, resp = fn(handler.paths, **kw) if use_custom else cls.execute_complete_sprint(handler.paths, bridge_cls=bridge_cls, auto_seal=False, **kw)
         if code == 200 and sid_done:
             cls._make_sprint_ledger(handler.paths, bridge_cls=bridge_cls).mark_completed(sid_done)
+            fin = SprintCompletionFinisher(handler.paths.with_scope(None)).finishSprint(
+                sid_done, title=str(resp.get("title") or ""), manual_actions=resp.get("manual_actions"),
+                completed_batches=body.get("completed_batches"), version_bumps=resp.get("version_bumps"),
+                auto_seal=(bool(body.get("auto_seal")) if "auto_seal" in body else None),
+                auto_push=(bool(body.get("auto_push")) if "auto_push" in body else None),
+            )
+            resp["bak_cleanup"], resp["work_reconcile"], resp["vcs_seal"] = fin["bak_cleanup"], fin["work_reconcile"], fin["vcs_seal"]
+            if fin.get("appended_actions"):
+                resp["manual_actions"], resp["action_count"] = fin["manual_actions"], len(fin["manual_actions"])
         if req_session_id is not None or req_tab_id is not None:
             sess_str = str(req_session_id) if req_session_id is not None else None
             BridgeSessionAndLeaseRoutes.get_lease_registry(handler.paths, bridge_cls=bridge_cls).release_session(sess_str, tab_id=req_tab_id, reason="sprint_completed")

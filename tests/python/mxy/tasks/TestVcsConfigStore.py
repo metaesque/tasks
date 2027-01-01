@@ -38,15 +38,25 @@ class TestVcsConfigStore(unittest.TestCase):
             store = VcsConfigStore(paths)
             defaults = store.loadConfig()
             self.assertEqual(defaults["default_provider"], "github")
-            self.assertFalse(store.isAutoSealEnabled())
-            self.assertFalse(store.isAutoFfMainEnabled())
+            self.assertTrue(store.isAutoSealEnabled())
+            self.assertTrue(store.isAutoFfMainEnabled())
+            self.assertFalse(store.isAutoPushEnabled())
 
             cfg_p = paths.projects_root / "config" / "vcs.json"
             cfg_p.write_text(
-                json.dumps({"auto_seal_on_complete": True, "branch_prefix": "work"}),
+                json.dumps(
+                    {
+                        "auto_seal_on_complete": False,
+                        "auto_ff_main": False,
+                        "auto_push_on_complete": True,
+                        "branch_prefix": "work",
+                    }
+                ),
                 encoding="utf-8",
             )
-            self.assertTrue(store.isAutoSealEnabled())
+            self.assertFalse(store.isAutoSealEnabled())
+            self.assertFalse(store.isAutoFfMainEnabled())
+            self.assertTrue(store.isAutoPushEnabled())
             self.assertEqual(store.formatBranchName("SP-1"), "work/SP-1")
 
     def test_resolveProvider(self) -> None:

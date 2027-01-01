@@ -131,7 +131,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - inspect_batch(self, raw_files: Sequence[str], batch_id: str = '', gear: str = '', target_projects: Optional[Sequence[str]] = None, sprint_id: str = '', session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None, consecutive_stream_drops: int = 0, prior_batch_files: Optional[Sequence[str]] = None, batch_prompt: str = '', batch_title: str = '', active_kv_files: Optional[Sequence[str]] = None, remaining_batches: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any] - Inspect batch files, steering notes, entropy, cards, release guards, & contract.
   - execute_request(cls, paths: WorkspacePaths, body: Mapping[str, Any]) -> Tuple[int, Dict[str, Any]] - Validate and execute a POST /batch-preflight request body.
 
-### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (725 lines, 39,246 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
+### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (732 lines, 39,729 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
 
 - Summary: Persistent southbound composer stage/send queue, <=78-col receipts, & route helpers.
 - WMC Imports: mxy.core.workspace.AtomicFileWriter (AtomicFileWriter), mxy.tasks.ExecQueueStore (ExecQueueStore), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.OsPlatformAdapter (OsPlatformAdapter), mxy.tasks.ComposerSprintSeedNormalizer (ComposerSprintSeedNormalizer), mxy.tasks.ChatAliasStore (ChatAliasStore), mxy.tasks.EmacsPromptExtractor (EmacsPromptExtractor), mxy.tasks.BridgeSecurityGateInspector (BridgeSecurityGateInspector), mxy.tasks.ExecRunner (ExecRunner)
@@ -383,7 +383,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - execute_release_leases_request(cls, paths: WorkspacePaths, body: Dict[str, Any], bridge_cls: Any = None) -> Tuple[int, Dict[str, Any]] - Release completed file leases or reap all session state on tab close.
   - handle_post_route(cls, handler: Any, route: str, body: Dict[str, Any], origin: str) -> bool - Dispatch POST /session-sync and /release-leases routes.
 
-### tasks/lib/python/mxy/tasks/BridgeSprintAndSessionRoutes.py (681 lines, 35,786 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeSprintAndSessionRoutes.py))
+### tasks/lib/python/mxy/tasks/BridgeSprintAndSessionRoutes.py (675 lines, 36,437 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeSprintAndSessionRoutes.py))
 
 - Summary: HTTP route collaborator for sprint ledgers, launch claims, reconciliation, and actions.
 - Class BridgeSprintAndSessionRoutes - Serves /sprint-ledger, /reconcile-sprint, /claim-sprint-launch, /complete-sprint, & leases.
@@ -695,7 +695,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - format_markdown(cls, cards: Sequence[Mapping[str, Any]], cycle_warnings: Sequence[Mapping[str, Any]] = ()) -> str - Render zero-backtick Markdown for collaborator AST cards and cycle warnings.
   - inspect_collaborators(self, target_files: Sequence[str], batch_prompt: str = '', active_kv_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Collect unhydrated collaborator AST cards, cycle warnings, and Markdown.
 
-### tasks/lib/python/mxy/tasks/ComposerSprintSeedNormalizer.py (541 lines, 21,761 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestComposerSprintSeedNormalizer.py))
+### tasks/lib/python/mxy/tasks/ComposerSprintSeedNormalizer.py (543 lines, 21,861 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestComposerSprintSeedNormalizer.py))
 
 - Summary: Pre-seeded [SPRINT] manifest normalizer for /composer-queue items.
 - Class ComposerSprintSeedNormalizer - Normalizes /composer-queue items and pre-seeded [SPRINT] wave manifests.
@@ -1811,6 +1811,19 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - peek_delta_bundle(cls, paths: WorkspacePaths) -> Tuple[Optional[str], int] - Inspect cached sprint_audit_delta_pack.txt without rebuilding on GET.
   - stage_delta_bundle(cls, paths: WorkspacePaths, overhead_bytes: int = 0) -> Optional[Dict[str, Any]] - Compile <=120 KB SprintAuditWaveExporter delta bundle for /seed-preset.
 
+### tasks/lib/python/mxy/tasks/SprintCompletionFinisher.py (495 lines, 22,809 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintCompletionFinisher.py))
+
+- Summary: Stage-4 sprint finisher for .bak cleanup, direct main seal, and work cards.
+- Class SprintCompletionFinisher - Prunes .bak files, seals clean main commits, and reconciles work cards.
+  - __init__(self, paths: WorkspacePaths, config_store: Optional[VcsConfigStore] = None, attr_ledger: Optional[FileAttributionLedger] = None, sprint_ledger: Optional[SprintStateLedger] = None, sealer: Optional[SprintGitSealer] = None, reconciler: Optional[WorkCardReconciler] = None, index_compiler: Optional[WorkIndexCompiler] = None, runbook_store: Optional[OperatorRunbookStore] = None, git_bin: Optional[str] = None, run_cmd: Optional[Callable[..., subprocess.CompletedProcess[Any]]] = None, clock_fn: Optional[Callable[[], str]] = None, work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None) -> None - Bind workspace paths, VCS/work collaborators, and injectable seams.
+  - pruneProjectBackups(self, projects: Sequence[str] = ()) -> Dict[str, Any] - Remove .bak backup files under target project trees outside prompts.
+  - collectOwnedPaths(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = ()) -> Tuple[Set[str], List[str]] - Collect sprint-owned paths including SemVer bumps and Stage-4 docs.
+  - partitionDirtyWorktree(self, wt_dir: Path, wt_prefix: str, owned_paths: Set[str], nested_projects: Set[str]) -> Dict[str, Any] - Split worktree porcelain paths into sprint-owned vs foreign dirty sets.
+  - commitWorktreesOnMain(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = (), auto_push: Optional[bool] = None) -> Dict[str, Any] - Commit sprint-owned paths on main when clean, optionally pushing.
+  - reconcileWorkCards(self, sprint_id: str) -> Dict[str, Any] - Archive active work card for sprint_id and recompile WORK_INDEX.md.
+  - buildManualCommitAction(cls, sprint_id: str, reason: str, foreign_files: Sequence[str] = (), target_projects: Sequence[str] = ()) -> Dict[str, str] - Build a concrete fallback manual git commit action without backticks.
+  - finishSprint(self, sprint_id: str, title: str = '', manual_actions: Optional[Sequence[Mapping[str, Any]]] = None, completed_batches: Optional[Sequence[str]] = None, version_bumps: Optional[Mapping[str, Any]] = None, auto_seal: Optional[bool] = None, auto_push: Optional[bool] = None, autonomy_mode: Optional[str] = None) -> Dict[str, Any] - Run Stage-4 .bak cleanup, work-card reconciliation, and main seal.
+
 ### tasks/lib/python/mxy/tasks/SprintFeatureDigestCompiler.py (651 lines, 24,645 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintFeatureDigestCompiler.py))
 
 - Summary: Compiles <=80-col zero-backtick operator feature digests from completed sprints.
@@ -1825,7 +1838,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - registerSubcommand(cls, subparsers: Any, shared_parent: argparse.ArgumentParser) -> argparse.ArgumentParser - Register the digest subcommand on chatx_sprint.py argparse subparsers.
   - runCliCommand(cls, ns: argparse.Namespace, store: SprintStateLedger, json_output: bool, out: Any, err: Any, today_fn: Optional[Callable[[], date]] = None) -> int - Execute chatx_sprint.py digest subcommand and return POSIX exit code.
 
-### tasks/lib/python/mxy/tasks/SprintGitSealer.py (708 lines, 31,853 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintGitSealer.py))
+### tasks/lib/python/mxy/tasks/SprintGitSealer.py (709 lines, 31,935 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintGitSealer.py))
 
 - Summary: Concurrency-safe path-isolated GIT_INDEX_FILE sprint sealer and pusher.
 - WMC Imports: mxy.core (workspace)
@@ -2140,7 +2153,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - extract_from_text(self, raw_log_text: str, log_sha12: Optional[str] = None, log_bytes: Optional[int] = None) -> List[Dict[str, Any]] - Extract or return memoized workspace code slices from raw_log_text.
   - format_slices_markdown(cls, slices: Sequence[Mapping[str, Any]]) -> str - Format extracted traceback slices with exact surgical PATCH target selectors.
 
-### tasks/lib/python/mxy/tasks/VcsConfigStore.py (336 lines, 13,982 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestVcsConfigStore.py))
+### tasks/lib/python/mxy/tasks/VcsConfigStore.py (342 lines, 14,243 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestVcsConfigStore.py))
 
 - Summary: VCS configuration loader, OPSEC preflight verifier, and commit synthesizer.
 - Class VcsConfigStore - Loads config/vcs.json, runs OPSEC preflight, and builds commit messages.
@@ -2149,6 +2162,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveProvider(self, provider_name: Optional[str] = None, remote_override: Optional[str] = None) -> Dict[str, Any] - Resolve active VCS provider configuration and remote name.
   - isAutoSealEnabled(self) -> bool - Return True when Stage-4 completion auto-sealing is enabled.
   - isAutoFfMainEnabled(self) -> bool - Return True when clean main fast-forward is enabled by default.
+  - isAutoPushEnabled(self) -> bool - Return True when Stage-4 auto-push to remote is enabled.
   - formatBranchName(self, sprint_id: str) -> str - Format canonical per-sprint branch name such as sprint/<sprint_id>.
   - scanContentOpsec(cls, rel_path: str, text: str, scan_secrets: bool = True, scan_pii: bool = True) -> List[Dict[str, str]] - Scan UTF-8 file text for high-confidence secrets or sensitive PII.
   - verifyStagedPaths(self, rel_paths: Sequence[str], deleted_paths: Sequence[str] = (), content_by_rel: Optional[Mapping[str, bytes]] = None, verifier: Optional[GitignoreHygieneVerifier] = None) -> Dict[str, Any] - Run gitignore hygiene, path policy, size cap, and secret/PII scans.
@@ -2200,16 +2214,16 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
   - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
-### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (419 lines, 15,781 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
+### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (470 lines, 17,982 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
 
 - Summary: Direct multi-lane work-card launcher for sprint, agy, and local_farm.
 - WMC Imports: mxy.core (workspace)
 - Class WorkCardLauncher - Dispatches work cards to ChatX sprint composer-queue or magent harness.
   - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None, http_post_fn: Optional[HttpPostFn] = None, run_cmd_fn: Optional[RunCmdFn] = None) -> None - Bind zero-CWD workspace root, catalog, and injectable I/O seams.
   - buildMvipPack(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Select <= max_bytes MVIP router files for card target_projects.
-  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Build /composer-queue enqueue payload with Stage-0 seed state.
+  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES, *, same_window: bool = False) -> Dict[str, Any] - Build /composer-queue enqueue payload with 4 Neon MED Recon seed.
   - buildHarnessArgv(self, card: Mapping[str, Any], via: str) -> List[str] - Build zero-CWD magent harness run argv with --provider and --verify.
-  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
+  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, same_window: bool = False, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
   - formatLaunchReport(cls, result: Mapping[str, Any]) -> str - Render a concise zero-backtick ASCII launch receipt or preview.
 
 ### tasks/lib/python/mxy/tasks/WorkCardReconciler.py (461 lines, 18,308 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardReconciler.py))
@@ -2244,7 +2258,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - renderIndexMarkdown(cls, scan_result: Mapping[str, Any], wave_result: Optional[Mapping[str, Any]] = None) -> str - Render a concise, token-lean, zero-backtick WORK_INDEX.md overview.
   - compileIndex(self, work_dir: Optional[Path | str] = None, output_path: Optional[Path | str] = None, write: bool = True, slots: int = DEFAULT_SLOTS) -> Dict[str, Any] - Scan active cards, solve top wave, and compile WORK_INDEX.md.
 
-### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (682 lines, 25,231 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
+### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (690 lines, 25,537 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
 
 - Summary: Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves.
 - Class WorkPortfolioCli - Implements split, index, and next subcommands for mxy work.

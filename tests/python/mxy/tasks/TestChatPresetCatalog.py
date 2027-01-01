@@ -689,7 +689,7 @@ class TestChatPresetCatalog(unittest.TestCase):
         )
 
     def test_resolve_preset_files_cli(self) -> None:
-        """Verify WORKSPACE_CLI.md is seeded in Mission Control and dev presets."""
+        """Verify WORKSPACE_CLI.md and federated work guides in presets."""
         catalog = self._LIVE_CATALOG
         tick = chr(96)
         for pid in ("tasks:dev", "mission_control"):
@@ -703,6 +703,15 @@ class TestChatPresetCatalog(unittest.TestCase):
             prompt = catalog.compose_preset_prompt(preset, gear="HIGH")
             self.assertTrue("WORKSPACE_CLI.md" in prompt, f"Missing CLI ref in {len(prompt)}B")
             self.assertTrue(tick not in prompt, f"Inline backtick in {pid} prompt")
+
+        for pid in ("mission_control", "tasks:dev", "tasks:comprehensive", "chatx:comprehensive"):
+            preset = catalog.get_preset(preset_id=pid)
+            self.assertIsNotNone(preset, msg=f"Missing preset {pid}")
+            assert preset is not None
+            opt = preset.get("optional_files") or []
+            self.assertIn("config/local/work/WORK_INDEX.md", opt)
+            self.assertIn("config/docs/WORK_AUTHORING.md", opt)
+            self.assertNotIn("config/SPRINTS_BACKLOG.md", opt)
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()

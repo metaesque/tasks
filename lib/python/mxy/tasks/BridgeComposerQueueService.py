@@ -41,7 +41,7 @@ class BridgeComposerQueueService:
     STATUS_CANCELED = "CANCELED"
     TERMINAL_STATUSES = frozenset({STATUS_DELIVERED, STATUS_FAILED, STATUS_CANCELED})
     VALID_MODES = ("stage", "send")
-    VALID_TARGETS = ("current", "new")
+    VALID_TARGETS = ComposerSprintSeedNormalizer.VALID_TARGETS
     VALID_GEARS = ComposerSprintSeedNormalizer.VALID_GEARS
     _GLOBAL_LOCK = threading.RLock()
 
@@ -208,23 +208,30 @@ class BridgeComposerQueueService:
     @staticmethod
     def _extract_launch_extras(body: Mapping[str, Any]) -> Dict[str, Any]:
         """Extract validated sprint-discovery and window metadata from body."""
+        # TODO(mxy): refactor — split BridgeComposerQueueService (732/750L) into mxy.tasks.bridge [when: 2F-3]
         extras: Dict[str, Any] = {}
         if body.get("start_sprint_discovery") or body.get("startSprintDiscovery"):
             extras["start_sprint_discovery"] = True
-        for str_key in ("sprint_id", "title", "autonomy_mode", "window_dock"):
-            val = body.get(str_key)
+        for key, alt in (
+            ("sprint_id", "sprintId"), ("title", "title"), ("autonomy_mode", "autonomyMode"),
+            ("tier", "tier"), ("spawn_mode", "spawnMode"), ("window_dock", "windowDock"),
+        ):
+            val = body.get(key) if body.get(key) is not None else body.get(alt)
             if isinstance(val, str) and val.strip():
-                extras[str_key] = val.strip()
+                extras[key] = val.strip()
         projs = body.get("target_projects")
         if isinstance(projs, list):
             extras["target_projects"] = [str(p).strip() for p in projs if str(p).strip()]
         max_disc = body.get("max_discovery_turns")
         if isinstance(max_disc, int) and not isinstance(max_disc, bool):
             extras["max_discovery_turns"] = max(0, min(3, max_disc))
-        for map_key in ("seed_discovery_state", "window_hints"):
-            m_val = body.get(map_key)
+        for key, alt in (
+            ("seed_discovery_state", "seedDiscoveryState"),
+            ("window_hints", "windowHints"), ("window_bounds", "windowBounds"),
+        ):
+            m_val = body.get(key) if body.get(key) is not None else body.get(alt)
             if isinstance(m_val, Mapping):
-                extras[map_key] = dict(m_val)
+                extras[key] = dict(m_val)
         return extras
 
     def enqueue_item(
@@ -469,7 +476,7 @@ class BridgeComposerQueueService:
     def _match_open_tab_for_item(
         item: Mapping[str, Any], open_tabs: Optional[Sequence[Mapping[str, Any]]], last_focused_tab_id: Optional[Any],
     ) -> Tuple[bool, Optional[Any]]:
-        if item.get("target") == "new":
+        if item.get("target") in ("new", "window"):
             return True, last_focused_tab_id
         want_tab, want_scope = item.get("tab_id"), str(item.get("chat_scope") or "").strip()
         if want_tab is not None:
