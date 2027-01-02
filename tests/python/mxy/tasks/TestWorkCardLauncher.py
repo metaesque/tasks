@@ -159,7 +159,9 @@ class TestWorkCardLauncher(unittest.TestCase):
         )
         card = self.catalog.showCard("WORK-DEMO-1")
         no_tpl = launcher.buildSprintPayload(card)
-        self.assertTrue(no_tpl["prompt"].startswith("/neon med\n# WORK-DEMO-1"))
+        self.assertTrue(
+            no_tpl["prompt"].startswith("/neon med\n# Sprint WORK-DEMO-1:")
+        )
         self.assertTrue(no_tpl["warmup_turn1"])
 
         tpl = self.root / "config" / "prompts" / "sprint_recon.md"
@@ -185,7 +187,8 @@ class TestWorkCardLauncher(unittest.TestCase):
         seed = payload["seed_discovery_state"]["seedManifest"]
         self.assertEqual(seed["tier"], "mechanical")
         self.assertEqual(seed["model"], "4 Neon")
-        self.assertTrue(payload["prompt"].startswith("/neon med\n[MED]"))
+        self.assertTrue(payload["prompt"].startswith("/neon med\n"))
+        self.assertNotIn("[MED]", payload["prompt"].splitlines()[:3])
         self.assertTrue("RECON TEMPLATE" in payload["prompt"])
         self.assertTrue(
             "Authoritative sprint_id: WORK-DEMO-1" in payload["prompt"]
@@ -201,6 +204,27 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertEqual(same_win["spawn_mode"], "same_window_tab")
         self.assertFalse(same_win["window_hints"]["new_window"])
         self.assertFalse(same_win["warmup_turn1"])
+
+    def test_buildSprintPayload_dedup(self) -> None:
+        """Suppress stacked /model, [GEAR], and bare # <ID> headers in Recon."""
+        tpl = self.root / "config" / "prompts" / "sprint_recon.md"
+        tpl.parent.mkdir(parents=True, exist_ok=True)
+        tpl.write_text(
+            "/neon med\n[MED]\n# WORK-DEMO-1\n{{TASK_DESCRIPTION}}\n",
+            encoding="utf-8",
+        )
+        launcher = WorkCardLauncher(
+            projects_root=self.root, work_dir=self.work_dir
+        )
+        payload = launcher.buildSprintPayload(
+            self.catalog.showCard("WORK-DEMO-1")
+        )
+        lines = payload["prompt"].splitlines()
+        self.assertEqual(lines[0], "/neon med")
+        self.assertEqual(lines[1], "# Sprint WORK-DEMO-1: Direct Launch Smoke")
+        self.assertEqual(payload["prompt"].count("/neon med"), 1)
+        self.assertNotIn("[MED]", lines[:4])
+        self.assertNotIn("# WORK-DEMO-1", lines)
 
     def test_buildHarnessArgv(self) -> None:
         """Build zero-CWD magent harness run argv with --provider and --verify."""

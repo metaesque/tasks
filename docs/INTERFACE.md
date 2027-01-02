@@ -696,11 +696,12 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - format_markdown(cls, cards: Sequence[Mapping[str, Any]], cycle_warnings: Sequence[Mapping[str, Any]] = ()) -> str - Render zero-backtick Markdown for collaborator AST cards and cycle warnings.
   - inspect_collaborators(self, target_files: Sequence[str], batch_prompt: str = '', active_kv_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Collect unhydrated collaborator AST cards, cycle warnings, and Markdown.
 
-### tasks/lib/python/mxy/tasks/ComposerSprintSeedNormalizer.py (564 lines, 22,984 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestComposerSprintSeedNormalizer.py))
+### tasks/lib/python/mxy/tasks/ComposerSprintSeedNormalizer.py (677 lines, 27,218 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestComposerSprintSeedNormalizer.py))
 
 - Summary: Pre-seeded [SPRINT] manifest normalizer for /composer-queue items.
 - Class ComposerSprintSeedNormalizer - Normalizes /composer-queue items and pre-seeded [SPRINT] wave manifests.
   - extract_standalone_sprint_json(cls, raw_prompt: str) -> Optional[str] - Extract inner JSON text when raw_prompt is a standalone [SPRINT] block.
+  - dedupePromptHeaders(cls, prompt: str, gear: str = 'NONE') -> str - Collapse stacked /model, [GEAR], and # <ID> headers into one form.
   - resolve_file_specs(cls, paths: WorkspacePaths, files: Optional[Sequence[str]], file_specs: Optional[Sequence[Mapping[str, Any]]], pack_name: Optional[str], pack_mode: str = 'auto') -> List[Dict[str, Any]] - Validate secret blocks and pack or resolve composer file_specs.
   - normalize_enqueue_fields(cls, prompt: str, mode: str, target: str, gear: str, resolved_specs: Sequence[Mapping[str, Any]], chat_scope: Optional[str], tab_id: Optional[Any]) -> Tuple[str, str, str, str, Optional[Any], Optional[str], str] - Validate and normalize mode, target, gear, prompt, tab, and selector.
   - build_runtime_plan_and_seed_state(cls, manifest: Mapping[str, Any], shared_text_files: Sequence[str], turn1_prompt: str, turn1_gear: str, pack_name: str, should_send: bool) -> Dict[str, Any] - Construct seed_sprint_state matching GemX SprintController handoffs.
@@ -1812,15 +1813,15 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - peek_delta_bundle(cls, paths: WorkspacePaths) -> Tuple[Optional[str], int] - Inspect cached sprint_audit_delta_pack.txt without rebuilding on GET.
   - stage_delta_bundle(cls, paths: WorkspacePaths, overhead_bytes: int = 0) -> Optional[Dict[str, Any]] - Compile <=120 KB SprintAuditWaveExporter delta bundle for /seed-preset.
 
-### tasks/lib/python/mxy/tasks/SprintCompletionFinisher.py (495 lines, 22,809 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintCompletionFinisher.py))
+### tasks/lib/python/mxy/tasks/SprintCompletionFinisher.py (561 lines, 24,972 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintCompletionFinisher.py))
 
 - Summary: Stage-4 sprint finisher for .bak cleanup, direct main seal, and work cards.
 - Class SprintCompletionFinisher - Prunes .bak files, seals clean main commits, and reconciles work cards.
   - __init__(self, paths: WorkspacePaths, config_store: Optional[VcsConfigStore] = None, attr_ledger: Optional[FileAttributionLedger] = None, sprint_ledger: Optional[SprintStateLedger] = None, sealer: Optional[SprintGitSealer] = None, reconciler: Optional[WorkCardReconciler] = None, index_compiler: Optional[WorkIndexCompiler] = None, runbook_store: Optional[OperatorRunbookStore] = None, git_bin: Optional[str] = None, run_cmd: Optional[Callable[..., subprocess.CompletedProcess[Any]]] = None, clock_fn: Optional[Callable[[], str]] = None, work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None) -> None - Bind workspace paths, VCS/work collaborators, and injectable seams.
   - pruneProjectBackups(self, projects: Sequence[str] = ()) -> Dict[str, Any] - Remove .bak backup files under target project trees outside prompts.
-  - collectOwnedPaths(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = ()) -> Tuple[Set[str], List[str]] - Collect sprint-owned paths including SemVer bumps and Stage-4 docs.
+  - collectOwnedPaths(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = ()) -> Tuple[Set[str], List[str]] - Collect sprint-owned paths including SemVer, project docs, and root docs.
   - partitionDirtyWorktree(self, wt_dir: Path, wt_prefix: str, owned_paths: Set[str], nested_projects: Set[str]) -> Dict[str, Any] - Split worktree porcelain paths into sprint-owned vs foreign dirty sets.
-  - commitWorktreesOnMain(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = (), auto_push: Optional[bool] = None) -> Dict[str, Any] - Commit sprint-owned paths on main when clean, optionally pushing.
+  - commitWorktreesOnMain(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = (), auto_push: Optional[bool] = None) -> Dict[str, Any] - Path-scoped commit of sprint-owned files on main, optionally pushing.
   - reconcileWorkCards(self, sprint_id: str) -> Dict[str, Any] - Archive active work card for sprint_id and recompile WORK_INDEX.md.
   - buildManualCommitAction(cls, sprint_id: str, reason: str, foreign_files: Sequence[str] = (), target_projects: Sequence[str] = ()) -> Dict[str, str] - Build a concrete fallback manual git commit action without backticks.
   - finishSprint(self, sprint_id: str, title: str = '', manual_actions: Optional[Sequence[Mapping[str, Any]]] = None, completed_batches: Optional[Sequence[str]] = None, version_bumps: Optional[Mapping[str, Any]] = None, auto_seal: Optional[bool] = None, auto_push: Optional[bool] = None, autonomy_mode: Optional[str] = None) -> Dict[str, Any] - Run Stage-4 .bak cleanup, work-card reconciliation, and main seal.
@@ -2215,7 +2216,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
   - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
-### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (481 lines, 18,329 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
+### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (483 lines, 18,453 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
 
 - Summary: Direct multi-lane work-card launcher for sprint, agy, and local_farm.
 - WMC Imports: mxy.core (workspace)
@@ -2243,6 +2244,20 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - planReconcile(self, work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Dict[str, Any] - Cross-check active cards against completion sources without writing.
   - reconcile(self, mode: str = 'dry-run', work_dir: Optional[Path | str] = None, sprints_dir: Optional[Path | str] = None, completed_doc: Optional[Path | str] = None, complete_ids: Iterable[str] = ()) -> Dict[str, Any] - Execute completed-card reconciliation in dry-run or commit mode.
 
+### tasks/lib/python/mxy/tasks/WorkExecShell.py (445 lines, 18,673 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkExecShell.py))
+
+- Summary: Interactive /exec-queue bridge REPL for mxy work shell (alias sh).
+- Class WorkExecShell - Interactive REPL attaching to 127.0.0.1:8766 /exec-queue or local store.
+  - __init__(self, projects_root: Optional[Path | str] = None, bridge_url: str = DEFAULT_BRIDGE_URL, local_mode: bool = False, http_post_fn: Optional[ExecHttpPostFn] = None, store: Optional[ExecQueueStore] = None, runner: Optional[ExecRunner] = None) -> None - Bind workspace paths, bridge URL, local fallback, and HTTP seam.
+  - registerParser(cls, sub: Any) -> Any - Register the shell subcommand (alias sh) on a work CLI parser.
+  - dispatchAction(self, action: str, selector: Optional[str] = None, reason: str = '', include_terminal: bool = False, stdout: Optional[Any] = None) -> Dict[str, Any] - Execute list, inspect, run, send, skip, or kill via bridge or local.
+  - formatHelpLines(cls) -> List[str] - Return concise <= 80-col one-keystroke help rows without backticks.
+  - formatQueueLines(cls, items: Sequence[Mapping[str, Any]]) -> List[str] - Format compact queue summary lines for shell display.
+  - formatInspectLines(cls, item: Mapping[str, Any]) -> List[str] - Format detailed inspection view for one [EXEC] queue card.
+  - formatReceiptLines(cls, result: Mapping[str, Any]) -> List[str] - Format structured execution receipt with chat_scope and output tail.
+  - handleLine(self, raw_line: str, stdout: Optional[Any] = None, stderr: Optional[Any] = None, as_json: bool = False) -> Tuple[bool, int] - Parse and dispatch one interactive REPL command line.
+  - runShell(self, stdin: Optional[Any] = None, stdout: Optional[Any] = None, stderr: Optional[Any] = None, once: bool = False, include_terminal: bool = False, as_json: bool = False) -> int - Run one-shot snapshot or interactive /exec-queue approval REPL.
+
 ### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (508 lines, 18,949 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
 
 - Summary: Deterministic WORK_INDEX.md compiler and priority-weighted wave solver.
@@ -2259,7 +2274,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - renderIndexMarkdown(cls, scan_result: Mapping[str, Any], wave_result: Optional[Mapping[str, Any]] = None) -> str - Render a concise, token-lean, zero-backtick WORK_INDEX.md overview.
   - compileIndex(self, work_dir: Optional[Path | str] = None, output_path: Optional[Path | str] = None, write: bool = True, slots: int = DEFAULT_SLOTS) -> Dict[str, Any] - Scan active cards, solve top wave, and compile WORK_INDEX.md.
 
-### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (690 lines, 25,537 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
+### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (737 lines, 27,294 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
 
 - Summary: Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves.
 - Class WorkPortfolioCli - Implements split, index, and next subcommands for mxy work.
@@ -2320,6 +2335,20 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - summarize_js_compact(self, js_path: Path, is_lib: bool, proj_root: Path, is_ext: bool = False, is_cli: bool = False) -> List[str] - Render cached compact Markdown contract lines for one JS module.
   - render_project_section(self, project_name: str) -> List[str] - Render compact zero-elision interface lines for one formal project.
   - render_workspace_interface(self, project_names: Sequence[str]) -> str - Render the complete compacted WORKSPACE_INTERFACE.md router.
+
+### tasks/lib/python/mxy/tasks/WorkspaceMultiRepoCommitter.py (444 lines, 18,249 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceMultiRepoCommitter.py))
+
+- Summary: Topological, hygiene-gated multi-repo committer for mxy work commit.
+- Class WorkspaceMultiRepoCommitter - Commits root first and dirty sibling repos second after hygiene checks.
+  - __init__(self, projects_root: Optional[Path | str] = None, config_store: Optional[VcsConfigStore] = None, hygiene_verifier: Optional[GitignoreHygieneVerifier] = None, git_bin: Optional[str] = None, run_cmd: Optional[RunGitFn] = None, clock_fn: Optional[Callable[[], str]] = None) -> None - Bind workspace paths, OPSEC/hygiene verifiers, and git seams.
+  - registerParser(cls, sub: Any) -> Any - Register the commit subcommand on a work CLI subparser.
+  - discoverRepos(self, filter_projects: Sequence[str] = ()) -> List[Tuple[str, Path, str]] - Discover root '.' first followed by sorted nested sibling git repos.
+  - inspectRepoDirty(self, repo_key: str, wt_dir: Path, wt_prefix: str) -> Dict[str, Any] - Collect branch, dirty staged/deleted paths for one repository.
+  - checkRepoHygiene(self, plan: Mapping[str, Any]) -> List[Dict[str, str]] - Run stray-artifact, private-leak, gitignore, and OPSEC gates.
+  - buildChangeId(message: str, plans: Sequence[Mapping[str, Any]], stamp: str) -> str - Mint a deterministic 40-hex Change-Id trailer for a commit wave.
+  - buildCommitMessage(subject: str, change_id: str, core_commit: Optional[str] = None) -> str - Append Change-Id and optional Core-Commit trailers to subject.
+  - commitAll(self, message: str = 'chore(workspace): multi-repo sync', projects: Sequence[str] = (), dry_run: bool = False, push: bool = False) -> Dict[str, Any] - Pre-gate all dirty repos fail-closed, then commit topologically.
+  - formatCommitReport(cls, result: Mapping[str, Any]) -> str - Render zero-backtick ASCII summary for multi-repo commit results.
 
 ### tasks/lib/python/mxy/tasks/WorkspacePaths.py (723 lines, 34,000 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspacePaths.py) | Frozen Monolith: 0 net growth (ratchet <= 788L))
 

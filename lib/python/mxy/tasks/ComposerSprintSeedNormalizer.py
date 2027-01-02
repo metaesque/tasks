@@ -22,6 +22,22 @@ class ComposerSprintSeedNormalizer:
         r"^\[\s*(?:XHIGH|HIGH|MED|LOW|NONE)\s*\][ \t]*(?:\n+)?",
         re.IGNORECASE,
     )
+    _HOME_ROW_MODEL_RE = re.compile(
+        r"^/(carbon|neon|hydrogen|argon|auto)"
+        r"(?:[ \t]+(xhigh|high|medium|med|low|none))?[ \t]*$",
+        re.IGNORECASE,
+    )
+    _GEAR_LINE_RE = re.compile(
+        r"^\[\s*(XHIGH|HIGH|MED|MEDIUM|LOW|NONE)\s*\][ \t]*$",
+        re.IGNORECASE,
+    )
+    _BARE_ID_H1_RE = re.compile(
+        r"^#[ \t]+([A-Za-z0-9][A-Za-z0-9_.-]{0,63})[ \t]*$"
+    )
+    _SPRINT_ID_H1_RE = re.compile(
+        r"^#[ \t]+Sprint[ \t]+([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\s*:(.*)$",
+        re.IGNORECASE,
+    )
     _OUTER_FENCE_RE = re.compile(
         r"^(`{3,})[A-Za-z0-9_.-]*[ \t]*\n([\s\S]*?)\n\1\s*$"
     )
@@ -42,6 +58,109 @@ class ComposerSprintSeedNormalizer:
             text = m_fence.group(2).strip()
         m_sprint = cls._STANDALONE_SPRINT_RE.match(text)
         return m_sprint.group(1).strip() if m_sprint else None
+
+    @classmethod
+    def _collapseHeadingStack(cls, lines: List[str]) -> List[str]:
+        """Deduplicate leading # <ID> and # Sprint <ID>: heading stacks."""
+        headings: List[Tuple[str, str, str]] = []
+        idx = 0
+        while idx < len(lines):
+            stripped = lines[idx].strip()
+            if not stripped:
+                if headings:
+                    idx += 1
+                    continue
+                break
+            m_sp = cls._SPRINT_ID_H1_RE.match(stripped)
+            if m_sp:
+                headings.append(("sprint", m_sp.group(1).lower(), lines[idx]))
+                idx += 1
+                continue
+            m_bare = cls._BARE_ID_H1_RE.match(stripped)
+            if m_bare:
+                headings.append(("bare", m_bare.group(1).lower(), lines[idx]))
+                idx += 1
+                continue
+            break
+        if len(headings) < 2:
+            return lines
+        sprint_ids = {nid for kind, nid, _ in headings if kind == "sprint"}
+        kept: List[str] = []
+        emitted: Set[Tuple[str, str]] = set()
+        for kind, nid, raw_ln in headings:
+            if kind == "bare" and nid in sprint_ids:
+                continue
+            key = (kind, nid)
+            if key in emitted:
+                continue
+            emitted.add(key)
+            kept.append(raw_ln)
+        return kept + lines[idx:]
+
+    @classmethod
+    def dedupePromptHeaders(cls, prompt: str, gear: str = "NONE") -> str:
+        """Collapse stacked /model, [GEAR], and # <ID> headers into one form."""
+        text = (prompt or "").replace("\r\n", "\n").replace("\r", "\n")
+        if not text.strip():
+            return text
+        eff_gear = str(gear or "NONE").strip().strip("[]").upper() or "NONE"
+        if eff_gear == "MEDIUM":
+            eff_gear = "MED"
+        elif eff_gear in {"EXTRA HIGH", "X-HIGH"}:
+            eff_gear = "XHIGH"
+        lines = text.split("\n")
+        slash_model: Optional[str] = None
+        slash_level: Optional[str] = None
+        seen_gear: Optional[str] = None
+        idx = 0
+        while idx < len(lines):
+            stripped = lines[idx].strip()
+            if not stripped:
+                if slash_model is not None or seen_gear is not None:
+                    idx += 1
+                    continue
+                break
+            m_model = cls._HOME_ROW_MODEL_RE.match(stripped)
+            if m_model:
+                m_name = m_model.group(1).lower()
+                m_lvl = (m_model.group(2) or "").lower()
+                if m_lvl == "medium":
+                    m_lvl = "med"
+                if slash_model is None:
+                    slash_model = m_name
+                    slash_level = m_lvl or None
+                elif slash_level is None and m_lvl:
+                    slash_level = m_lvl
+                idx += 1
+                continue
+            m_gear = cls._GEAR_LINE_RE.match(stripped)
+            if m_gear:
+                g_tok = m_gear.group(1).upper()
+                if g_tok == "MEDIUM":
+                    g_tok = "MED"
+                if seen_gear is None:
+                    seen_gear = g_tok
+                idx += 1
+                continue
+            break
+        body_lines = cls._collapseHeadingStack(lines[idx:])
+        header: Optional[str] = None
+        if slash_model is not None:
+            lvl = slash_level
+            if not lvl and slash_model != "auto":
+                cand = seen_gear or (eff_gear if eff_gear != "NONE" else None)
+                if cand and cand != "NONE":
+                    lvl = cand.lower()
+            header = f"/{slash_model} {lvl}" if lvl else f"/{slash_model}"
+        else:
+            chosen = seen_gear or (eff_gear if eff_gear != "NONE" else None)
+            if chosen and chosen != "NONE":
+                header = f"[{chosen}]"
+        if not header:
+            return "\n".join(body_lines)
+        if body_lines:
+            return f"{header}\n" + "\n".join(body_lines)
+        return header
 
     @classmethod
     def resolve_file_specs(
@@ -123,13 +242,7 @@ class ComposerSprintSeedNormalizer:
             eff_gear = "XHIGH"
         if eff_gear not in cls.VALID_GEARS:
             raise ValueError(f"Unsupported gear '{gear}'.")
-        eff_prompt = (prompt or "").replace("\r\n", "\n").replace("\r", "\n")
-        if eff_gear != "NONE" and eff_prompt.strip():
-            lead = eff_prompt.lstrip().upper()
-            if not lead.startswith(
-                (f"[{eff_gear}]", "[XHIGH]", "[HIGH]", "[MED]", "[LOW]")
-            ):
-                eff_prompt = f"[{eff_gear}]\n{eff_prompt}"
+        eff_prompt = cls.dedupePromptHeaders(prompt, gear=eff_gear)
         if not eff_prompt.strip() and not resolved_specs:
             raise ValueError(
                 "Composer queue item requires non-empty prompt or file_specs."

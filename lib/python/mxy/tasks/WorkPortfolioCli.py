@@ -36,12 +36,15 @@ class WorkPortfolioCli:
     @classmethod
     def buildParser(cls) -> argparse.ArgumentParser:
         """Build backtick-free argparse parser for mxy work subcommands."""
+        from .WorkExecShell import WorkExecShell
+        from .WorkspaceMultiRepoCommitter import WorkspaceMultiRepoCommitter
+
         parser = argparse.ArgumentParser(
             prog="mxy work",
             description=(
                 "Split WORK_BACKLOG.md into active work cards, inspect or add "
                 "cards, reconcile completed cards, compile WORK_INDEX.md, "
-                "solve waves, and launch cards."
+                "solve waves, launch cards, run exec shell, and commit repos."
             ),
         )
         parser.add_argument(
@@ -57,6 +60,8 @@ class WorkPortfolioCli:
         cls._registerShowParser(sub)
         cls._registerAddParser(sub)
         cls._registerLaunchParser(sub)
+        WorkExecShell.registerParser(sub)
+        WorkspaceMultiRepoCommitter.registerParser(sub)
         return parser
 
     @classmethod
@@ -522,6 +527,10 @@ class WorkPortfolioCli:
                 return self._runAdd(args, out)
             if args.subcommand == "launch":
                 return self._runLaunch(args, out)
+            if args.subcommand in ("shell", "sh"):
+                return self._runShell(args, out, err)
+            if args.subcommand == "commit":
+                return self._runCommit(args, out)
             print(f"[ERROR] Unknown subcommand: {args.subcommand}", file=err)
             return 2
         except (FileNotFoundError, OSError, ValueError) as exc:
@@ -673,6 +682,44 @@ class WorkPortfolioCli:
             print(json.dumps(res, indent=2), file=out)
         else:
             print(self.formatLaunchReport(res), file=out)
+        return 0 if res.get("ok") else 1
+
+    def _runShell(
+        self, args: argparse.Namespace, out: Any, err: Any
+    ) -> int:
+        """Execute shell or sh interactive /exec-queue bridge REPL."""
+        from .WorkExecShell import WorkExecShell
+
+        shell = WorkExecShell(
+            projects_root=self.projects_root,
+            bridge_url=args.bridge_url,
+            local_mode=bool(args.local),
+        )
+        return shell.runShell(
+            stdout=out,
+            stderr=err,
+            once=bool(args.once),
+            include_terminal=bool(args.include_terminal),
+            as_json=bool(args.json),
+        )
+
+    def _runCommit(self, args: argparse.Namespace, out: Any) -> int:
+        """Execute hygiene-gated topological multi-repo commit."""
+        from .WorkspaceMultiRepoCommitter import WorkspaceMultiRepoCommitter
+
+        committer = WorkspaceMultiRepoCommitter(
+            projects_root=self.projects_root
+        )
+        res = committer.commitAll(
+            message=args.message,
+            projects=args.projects,
+            dry_run=bool(args.dry_run),
+            push=bool(args.push),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2), file=out)
+        else:
+            print(committer.formatCommitReport(res), file=out)
         return 0 if res.get("ok") else 1
 
     @classmethod

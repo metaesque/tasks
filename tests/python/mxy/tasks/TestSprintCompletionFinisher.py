@@ -179,21 +179,41 @@ class TestSprintCompletionFinisher(unittest.TestCase):
         self.assertEqual(remote_sha, seal["commit_sha"])
 
     def test_finishSprint_foreign(self) -> None:
-        """Defer commit and append fallback manual_action when foreign files are dirty."""
+        """Commit strictly sprint paths and derived docs while leaving foreign dirty files untouched."""
         self._seedSprint("SP-FOREIGN")
-        foreign_p = self.root / "tasks" / "lib" / "Unrelated.py"
-        foreign_p.write_text("UNRELATED = True\n", encoding="utf-8")
+        (self.root / "WORKSPACE_INTERFACE.md").write_text("# Root Interface\n", encoding="utf-8")
+        foreign_unstaged = self.root / "tasks" / "lib" / "Unrelated.py"
+        foreign_unstaged.write_text("UNRELATED = True\n", encoding="utf-8")
+        foreign_staged = self.root / "tasks" / "lib" / "StagedForeign.py"
+        foreign_staged.write_text("PRE_STAGED = True\n", encoding="utf-8")
+        self._git(["add", "tasks/lib/StagedForeign.py"])
         head_before = self._git(["rev-parse", "HEAD"]).stdout.strip()
 
-        res = self.finisher.finishSprint(
-            "SP-FOREIGN", version_bumps={"updated_files": ["tasks/project.json"]}
+        res = self.finisher.finishSprint("SP-FOREIGN")
+        seal = res["vcs_seal"]
+        self.assertTrue(seal["ok"], seal)
+        self.assertNotEqual(seal["commit_sha"], head_before)
+        self.assertIn("tasks/project.json", seal["staged_paths"])
+        self.assertIn("tasks/docs/INTERFACE.md", seal["staged_paths"])
+        self.assertIn("WORKSPACE_INTERFACE.md", seal["staged_paths"])
+        self.assertIn("tasks/lib/Unrelated.py", seal["foreign_files"])
+        self.assertIn("tasks/lib/StagedForeign.py", seal["foreign_files"])
+        self.assertEqual(res["appended_actions"], [])
+
+        committed_files = set(
+            self._git(["show", "--pretty=format:", "--name-only", "HEAD"]).stdout.splitlines()
         )
-        self.assertFalse(res["vcs_seal"]["ok"])
-        self.assertEqual(res["vcs_seal"]["reason"], "foreign_dirty_files")
-        self.assertIn("tasks/lib/Unrelated.py", res["vcs_seal"]["foreign_files"])
-        self.assertEqual(self._git(["rev-parse", "HEAD"]).stdout.strip(), head_before)
-        self.assertEqual(len(res["appended_actions"]), 1)
-        self.assertTrue(self.paths.last_sprint_actions_path.is_file())
+        self.assertIn("tasks/lib/Base.py", committed_files)
+        self.assertIn("tasks/lib/NewMod.py", committed_files)
+        self.assertIn("tasks/project.json", committed_files)
+        self.assertIn("tasks/docs/INTERFACE.md", committed_files)
+        self.assertIn("WORKSPACE_INTERFACE.md", committed_files)
+        self.assertNotIn("tasks/lib/Unrelated.py", committed_files)
+        self.assertNotIn("tasks/lib/StagedForeign.py", committed_files)
+
+        porcelain = self._git(["status", "--porcelain"]).stdout
+        self.assertTrue("?? tasks/lib/Unrelated.py" in porcelain, porcelain)
+        self.assertTrue("A  tasks/lib/StagedForeign.py" in porcelain, porcelain)
 
     def test_finishSprint_manual(self) -> None:
         """Defer auto-commit and append manual_action when autonomy_mode is manual."""
@@ -227,6 +247,31 @@ class TestSprintCompletionFinisher(unittest.TestCase):
         self.assertEqual(res["vcs_seal"]["reason"], "opsec_blocked")
         self.assertEqual(self._git(["rev-parse", "HEAD"]).stdout.strip(), head_before)
         self.assertEqual(len(res["appended_actions"]), 1)
+
+    def test_collectOwnedPaths_derived(self) -> None:
+        """Include project.json, project docs, root WORKSPACE_*.md, and verify vcs.json."""
+        (self.root / "WORKSPACE_CUSTOM.md").write_text("# Custom\n", encoding="utf-8")
+        self._seedSprint("SP-OWN")
+        owned, projects = self.finisher.collectOwnedPaths("SP-OWN")
+        self.assertEqual(projects, ["tasks"])
+        for expected in (
+            "tasks/project.json",
+            "tasks/docs/INTERFACE.md",
+            "tasks/docs/INVENTORY.md",
+            "tasks/docs/CLI.md",
+            "WORKSPACE_INTERFACE.md",
+            "WORKSPACE_INVENTORY.md",
+            "WORKSPACE_CLI.md",
+            "WORKSPACE_CUSTOM.md",
+        ):
+            self.assertIn(expected, owned)
+
+        vcs_cfg = json.loads((ANCHOR_ROOT / "config" / "vcs.json").read_text(encoding="utf-8"))
+        self.assertTrue(vcs_cfg["auto_seal_on_complete"])
+        self.assertTrue(vcs_cfg["auto_ff_main"])
+        self.assertTrue(vcs_cfg["auto_push_on_complete"])
+        self.assertTrue(vcs_cfg["opsec"]["require_gitignore_hygiene"])
+        self.assertTrue(vcs_cfg["opsec"]["scan_secrets"])
 
     def test_flow_ooStyleHygiene(self) -> None:
         """Verify SprintCompletionFinisher passes OO and OrwStyle verifiers."""

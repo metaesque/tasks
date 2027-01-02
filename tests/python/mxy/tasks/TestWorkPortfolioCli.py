@@ -417,6 +417,76 @@ class TestWorkPortfolioCli(unittest.TestCase):
             self.assertTrue(f"via {lane} (dry-run)" in txt)
             self.assertTrue("harness run" in txt and "--verify" in txt)
 
+    def test_runCli_shell(self) -> None:
+        """Verify mxy work shell and alias sh dispatch parity in local --once mode."""
+        for subcmd in ("shell", "sh"):
+            out_buf = io.StringIO()
+            rc = WorkPortfolioCli.runCli(
+                [
+                    "--projects-root",
+                    str(self.root),
+                    subcmd,
+                    "--local",
+                    "--once",
+                    "--json",
+                ],
+                stdout=out_buf,
+            )
+            self.assertEqual(rc, 0)
+            payload = json.loads(out_buf.getvalue())
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["items"], [])
+
+    def test_runCli_commit(self) -> None:
+        """Parse and execute mxy work commit --dry-run on a clean temporary git repo."""
+        import shutil
+
+        if shutil.which("git") is None:
+            self.skipTest("git binary unavailable")
+        parser = WorkPortfolioCli.buildParser()
+        c_args = parser.parse_args(
+            ["commit", "-m", "test msg", "--project", ".", "--dry-run", "--json"]
+        )
+        self.assertEqual(c_args.subcommand, "commit")
+        self.assertEqual(c_args.message, "test msg")
+        self.assertTrue(c_args.dry_run)
+        git_env = {
+            "PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin",
+            "HOME": str(self.root),
+            "GIT_AUTHOR_NAME": "Test User",
+            "GIT_AUTHOR_EMAIL": "test@localhost",
+            "GIT_COMMITTER_NAME": "Test User",
+            "GIT_COMMITTER_EMAIL": "test@localhost",
+        }
+        (self.root / ".gitignore").write_text("config/local/\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(self.root), "init", "-b", "main"],
+            env=git_env,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(self.root), "add", ".gitignore"],
+            env=git_env,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(self.root), "commit", "-m", "init"],
+            env=git_env,
+            check=True,
+            capture_output=True,
+        )
+        out_buf = io.StringIO()
+        rc = WorkPortfolioCli.runCli(
+            ["--projects-root", str(self.root), "commit", "--dry-run", "--json"],
+            stdout=out_buf,
+        )
+        self.assertEqual(rc, 0)
+        res = json.loads(out_buf.getvalue())
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["skipped"])
+
     def test_runCli_reconcile(self) -> None:
         """Preview and commit completed cards via ledger and --complete flags."""
         WorkPortfolioCli.runCli(

@@ -11,6 +11,7 @@ from urllib import request as url_request
 
 from mxy.core import workspace  # BaseWorkspacePaths, LocalOverlayResolver
 
+from .ComposerSprintSeedNormalizer import ComposerSprintSeedNormalizer
 from .WorkCardCatalog import WorkCardCatalog
 from .WorkCardCodec import WorkCardCodec
 
@@ -151,13 +152,12 @@ class WorkCardLauncher:
         scope_str = ", ".join(projs) if projs else "workspace-general"
         card_rel = str(card.get("rel_path") or f"{work_id}.md")
         lines = [
-            f"# {work_id}",
+            f"# Sprint {work_id}: {title}",
             (
                 f"Authoritative sprint_id: {work_id} "
                 "(preserve this exact sprint_id in your [SPRINT] manifest; "
                 "do not rename it)."
             ),
-            f"# Sprint {work_id}: {title}",
             (
                 f"Implement work card {card_rel} scoped to {scope_str}. "
                 "Locate target files, OO headroom, and 1:1 tests."
@@ -175,12 +175,14 @@ class WorkCardLauncher:
         return "{{TASK_DESCRIPTION}}"
 
     def _buildReconPrompt(self, card: Mapping[str, Any]) -> str:
-        """Render /neon med Turn-1 Recon prompt from sprint_recon.md template."""
+        """Render deduplicated /neon med Turn-1 Recon prompt from template."""
         task_desc = self._buildTaskDesc(card)
         body = self._loadReconTemplate().replace(
             "{{TASK_DESCRIPTION}}", task_desc
         )
-        return f"{self.RECON_HOME_ROW}\n{body}"
+        return ComposerSprintSeedNormalizer.dedupePromptHeaders(
+            f"{self.RECON_HOME_ROW}\n{body}", gear="MED"
+        )
 
     def _resolveAbsPath(self, ref: str) -> Path:
         """Resolve a workspace-relative or absolute file reference."""

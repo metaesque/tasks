@@ -223,6 +223,58 @@ class TestComposerSprintSeedNormalizer(unittest.TestCase):
                 warmup_turn1="yes",  # type: ignore[arg-type]
             )
 
+    def test_dedupePromptHeaders_stack(self) -> None:
+        """Collapse stacked /model and [GEAR] headers without touching POSIX paths."""
+        raw = "/neon med\n[MED]\n/carbon high\n[HIGH]\nRun recon."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(raw, gear="MED"),
+            "/neon med\nRun recon.",
+        )
+        bare_model = "/neon\n[HIGH]\nRun build."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(bare_model, gear="MED"),
+            "/neon high\nRun build.",
+        )
+        stacked_gear = "[HIGH]\n[MED]\nCheck diff."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(stacked_gear, gear="LOW"),
+            "[HIGH]\nCheck diff.",
+        )
+        posix = "/Users/wmh/src/file.py\nInspect."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(posix, gear="HIGH"),
+            "[HIGH]\n/Users/wmh/src/file.py\nInspect.",
+        )
+        norm = ComposerSprintSeedNormalizer.normalize_enqueue_request(
+            self.paths,
+            prompt="/neon med\n[MED]\n# AUTO-SEAL-SH\n# Sprint AUTO-SEAL-SH: Title\nBody.",
+            mode="send",
+            target="window",
+            gear="MED",
+        )
+        self.assertEqual(
+            norm["prompt"],
+            "/neon med\n# Sprint AUTO-SEAL-SH: Title\nBody.",
+        )
+
+    def test_dedupePromptHeaders_headings(self) -> None:
+        """Remove duplicate # <ID> and redundant bare # <ID> paired with # Sprint <ID>:."""
+        paired = "# AUTO-SEAL-SH\n# Sprint AUTO-SEAL-SH: Path Isolation\nDetails."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(paired, gear="NONE"),
+            "# Sprint AUTO-SEAL-SH: Path Isolation\nDetails.",
+        )
+        dup_bare = "# WORK-1\n# WORK-1\nBody."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(dup_bare, gear="NONE"),
+            "# WORK-1\nBody.",
+        )
+        reversed_pair = "# Sprint WORK-2: Demo\n# WORK-2\nBody."
+        self.assertEqual(
+            ComposerSprintSeedNormalizer.dedupePromptHeaders(reversed_pair, gear="NONE"),
+            "# Sprint WORK-2: Demo\nBody.",
+        )
+
     def test_normalize_enqueue_blocks_bad_inputs(self) -> None:
         tok = self.root / "tasks" / "data" / ".exec_auth_token"
         tok.write_text("secret\n", encoding="utf-8")

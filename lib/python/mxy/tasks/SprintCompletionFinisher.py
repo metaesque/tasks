@@ -22,9 +22,15 @@ class SprintCompletionFinisher:
     """Prunes .bak files, seals clean main commits, and reconciles work cards."""
 
     DERIVED_PROJECT_DOCS: Tuple[str, ...] = (
+        "project.json",
         "docs/INTERFACE.md",
         "docs/INVENTORY.md",
         "docs/CLI.md",
+    )
+    DERIVED_ROOT_DOCS: Tuple[str, ...] = (
+        "WORKSPACE_INTERFACE.md",
+        "WORKSPACE_INVENTORY.md",
+        "WORKSPACE_CLI.md",
     )
 
     def __init__(
@@ -145,6 +151,15 @@ class SprintCompletionFinisher:
             "removed": removed,
         }
 
+    @staticmethod
+    def _isDerivedRootDoc(ws_rel: str) -> bool:
+        """Return True when ws_rel is a root-level WORKSPACE_*.md doc."""
+        return (
+            "/" not in ws_rel
+            and ws_rel.startswith("WORKSPACE_")
+            and ws_rel.endswith(".md")
+        )
+
     def collectOwnedPaths(
         self,
         sprint_id: str,
@@ -152,7 +167,7 @@ class SprintCompletionFinisher:
         extra_paths: Sequence[str] = (),
         target_projects: Sequence[str] = (),
     ) -> Tuple[Set[str], List[str]]:
-        """Collect sprint-owned paths including SemVer bumps and Stage-4 docs."""
+        """Collect sprint-owned paths including SemVer, project docs, and root docs."""
         staged, deleted, _ = self.sealer.collectSprintPaths(sprint_id, extra_paths)
         owned: Set[str] = set(staged) | set(deleted)
         for rel in extra_paths or ():
@@ -165,6 +180,11 @@ class SprintCompletionFinisher:
         for proj in projects:
             for doc_rel in self.DERIVED_PROJECT_DOCS:
                 owned.add(f"{proj}/{doc_rel}")
+        for root_doc in self.DERIVED_ROOT_DOCS:
+            owned.add(root_doc)
+        for cand in self.paths.projects_root.glob("WORKSPACE_*.md"):
+            if cand.is_file():
+                owned.add(cand.name)
         return owned, projects
 
     def _parsePorcelainPaths(self, raw_line: str) -> Tuple[str, List[str]]:
@@ -214,7 +234,10 @@ class SprintCompletionFinisher:
                     if top in nested_projects and status == "??":
                         continue
                 ws_rel = f"{wt_prefix}{sub_rel}"
-                if ws_rel not in owned_paths:
+                is_owned = ws_rel in owned_paths or (
+                    not wt_prefix and self._isDerivedRootDoc(ws_rel)
+                )
+                if not is_owned:
                     if ws_rel not in foreign:
                         foreign.append(ws_rel)
                     continue
@@ -258,7 +281,7 @@ class SprintCompletionFinisher:
         commit_msg: str,
         cfg: Mapping[str, Any],
     ) -> Tuple[Optional[str], Optional[str]]:
-        """Stage sprint-owned paths in live index and commit onto active main."""
+        """Stage owned paths and commit strictly those pathspecs onto main."""
         author_name, author_email = self.sealer._resolveAuthor(cfg, worktree=wt_dir)
         env = {
             "GIT_AUTHOR_NAME": author_name,
@@ -267,7 +290,9 @@ class SprintCompletionFinisher:
             "GIT_COMMITTER_EMAIL": author_email,
         }
         if wt_staged:
-            add_r = self.sealer._runGit(["add", "--", *wt_staged], extra_env=env, worktree=wt_dir)
+            add_r = self.sealer._runGit(
+                ["add", "--", *wt_staged], extra_env=env, worktree=wt_dir
+            )
             if add_r.returncode != 0:
                 return None, f"git add failed: {(add_r.stderr or add_r.stdout or '').strip()}"
         if wt_deleted:
@@ -278,7 +303,26 @@ class SprintCompletionFinisher:
             )
             if rm_r.returncode != 0:
                 return None, f"git rm failed: {(rm_r.stderr or rm_r.stdout or '').strip()}"
-        cm_r = self.sealer._runGit(["commit", "-m", commit_msg], extra_env=env, worktree=wt_dir)
+        owned_all = list(dict.fromkeys([*wt_staged, *wt_deleted]))
+        if not owned_all:
+            return None, None
+        diff_r = self.sealer._runGit(
+            ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "--", *owned_all],
+            extra_env=env,
+            worktree=wt_dir,
+        )
+        if diff_r.returncode != 0:
+            return None, f"git diff failed: {(diff_r.stderr or diff_r.stdout or '').strip()}"
+        changed_owned = [
+            ln.strip() for ln in (diff_r.stdout or "").splitlines() if ln.strip()
+        ]
+        if not changed_owned:
+            return None, None
+        cm_r = self.sealer._runGit(
+            ["commit", "--only", "-m", commit_msg, "--", *changed_owned],
+            extra_env=env,
+            worktree=wt_dir,
+        )
         if cm_r.returncode != 0:
             return None, f"git commit failed: {(cm_r.stderr or cm_r.stdout or '').strip()}"
         hd_r = self.sealer._runGit(["rev-parse", "HEAD"], worktree=wt_dir)
@@ -294,7 +338,7 @@ class SprintCompletionFinisher:
         target_projects: Sequence[str] = (),
         auto_push: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        """Commit sprint-owned paths on main when clean, optionally pushing."""
+        """Path-scoped commit of sprint-owned files on main, optionally pushing."""
         clean_sid = str(sprint_id or "").strip()
         cfg = self.config_store.loadConfig()
         prov = self.config_store.resolveProvider()
@@ -318,17 +362,27 @@ class SprintCompletionFinisher:
             foreign_all.extend(part["foreign"])
             if part["owned_staged"] or part["owned_deleted"]:
                 plans.append((wt_dir, wt_pref, wt_key, part["owned_staged"], part["owned_deleted"]))
-        if foreign_all:
-            return {"ok": False, "deferred": True, "reason": "foreign_dirty_files", "sprint_id": clean_sid, "foreign_files": sorted(set(foreign_all))}
+        foreign_sorted = sorted(set(foreign_all))
         if not plans:
-            return {"ok": True, "skipped": True, "reason": "clean_worktree", "sprint_id": clean_sid, "branch": base_branch, "staged_paths": [], "deleted_paths": []}
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": "clean_worktree",
+                "sprint_id": clean_sid,
+                "branch": base_branch,
+                "staged_paths": [],
+                "deleted_paths": [],
+                "foreign_files": foreign_sorted,
+            }
         ws_staged = sorted(f"{pref}{p}" for _, pref, _, stg, _ in plans for p in stg)
         ws_deleted = sorted(f"{pref}{p}" for _, pref, _, _, dlt in plans for p in dlt)
         opsec = self.config_store.verifyStagedPaths(ws_staged, ws_deleted)
         if not opsec["ok"]:
             return {"ok": False, "opsec_ok": False, "reason": "opsec_blocked", "sprint_id": clean_sid, "violations": opsec["violations"], "error": f"OPSEC preflight blocked commit ({len(opsec['violations'])} violation(s))."}
         msg = self.config_store.buildCommitMessage(clean_sid, ledger=ledger, staged_paths=ws_staged, deleted_paths=ws_deleted, test_receipt=self.sealer._readTestReceipt())
-        return self._executeMainCommits(clean_sid, plans, msg, cfg, prov, base_branch, remote, want_push, ws_staged, ws_deleted)
+        return self._executeMainCommits(
+            clean_sid, plans, msg, cfg, prov, base_branch, remote, want_push, ws_staged, ws_deleted, foreign_sorted
+        )
 
     def _executeMainCommits(
         self,
@@ -342,9 +396,11 @@ class SprintCompletionFinisher:
         want_push: bool,
         ws_staged: List[str],
         ws_deleted: List[str],
+        foreign_files: Sequence[str] = (),
     ) -> Dict[str, Any]:
         """Commit planned worktrees under sealer lock, push if enabled, record."""
         wt_commits: Dict[str, str] = {}
+        committed_dirs: List[Path] = []
         first_commit = ""
         pushed = False
         pushed_at: Optional[str] = None
@@ -352,14 +408,24 @@ class SprintCompletionFinisher:
         with self.sealer._acquireLock():
             for wt_dir, _, wt_key, wt_staged, wt_deleted in plans:
                 c_oid, c_err = self._commitSingleWorktree(wt_dir, wt_staged, wt_deleted, commit_msg, cfg)
-                if c_err is not None or not c_oid:
-                    return {"ok": False, "sprint_id": sprint_id, "branch": base_branch, "error": c_err or "commit failed"}
+                if c_err is not None:
+                    return {"ok": False, "sprint_id": sprint_id, "branch": base_branch, "error": c_err}
+                if not c_oid:
+                    continue
                 wt_commits[wt_key] = c_oid
+                committed_dirs.append(wt_dir)
                 if not first_commit:
                     first_commit = c_oid
+            if not wt_commits:
+                return {
+                    "ok": True, "skipped": True, "reason": "clean_worktree",
+                    "sprint_id": sprint_id, "branch": base_branch,
+                    "staged_paths": [], "deleted_paths": [],
+                    "foreign_files": list(foreign_files),
+                }
             if want_push:
                 refspec = f"refs/heads/{base_branch}:refs/heads/{base_branch}"
-                for wt_dir, _, _, _, _ in plans:
+                for wt_dir in committed_dirs:
                     pr = self.sealer._runGit(["push", remote, refspec], worktree=wt_dir)
                     if pr.returncode != 0:
                         push_error = (pr.stderr or pr.stdout or "git push failed").strip()
@@ -373,8 +439,8 @@ class SprintCompletionFinisher:
                 "worktree_commits": wt_commits, "provider": prov["name"],
                 "remote": remote, "staged_count": len(ws_staged),
                 "deleted_count": len(ws_deleted), "staged_paths": ws_staged,
-                "deleted_paths": ws_deleted, "ff_main_applied": True,
-                "pushed": pushed, "pushed_at": pushed_at,
+                "deleted_paths": ws_deleted, "foreign_files": list(foreign_files),
+                "ff_main_applied": True, "pushed": pushed, "pushed_at": pushed_at,
                 "sealed_at": self._clock_fn(),
             }
             if push_error is not None:
