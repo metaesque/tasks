@@ -38,7 +38,7 @@ from .BridgeStatusSnapshotBuilder import BridgeStatusSnapshotBuilder  # noqa: E4
 class HodoBridgeHandler(BaseHTTPRequestHandler):
     """Serves /ping, /status, /workspace-files, /prompts, /test-output, /batch-preflight, /read-*, /pack, /archive-*, /ingest, /apply-quarantine, /run-tests, & /probe."""
 
-    BRIDGE_VERSION = "1.13.63"
+    BRIDGE_VERSION = "1.13.64"
     STARTED_AT_NS: int = time.time_ns()
     _CODE_WATCHDOG: Optional[Any] = None
     DEFAULT_HOST = "127.0.0.1"

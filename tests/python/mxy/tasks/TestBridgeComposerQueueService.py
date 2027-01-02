@@ -562,6 +562,7 @@ class TestBridgeComposerQueueService(unittest.TestCase):
         )
 
     def test_enqueue_item_and_switch_tab_alias(self) -> None:
+        """Verify alias:<slug> enqueue, 422 unbound hint, warmup_turn1, and rm."""
         c_set, r_set = BridgeComposerQueueService.execute_composer_queue_request(
             self.paths,
             {"action": "alias", "alias": "sprintmc", "chat_id": "mc_alpha_7"},
@@ -582,7 +583,8 @@ class TestBridgeComposerQueueService(unittest.TestCase):
                 "action": "enqueue",
                 "prompt": "/neon med\nContinue mission control",
                 "mode": "send",
-                "target": "sprintmc",
+                "target": "alias:sprintmc",
+                "warmup_turn1": True,
             },
             stdout=self.out,
         )
@@ -594,6 +596,7 @@ class TestBridgeComposerQueueService(unittest.TestCase):
         self.assertEqual(item["chat_scope"], "/app/mc_alpha_7")
         self.assertEqual(item["model"], "4 Neon")
         self.assertEqual(item["gear"], "MED")
+        self.assertTrue(item["warmup_turn1"])
 
         self.assertIsNone(
             self.svc.claim_next_item(
@@ -627,8 +630,16 @@ class TestBridgeComposerQueueService(unittest.TestCase):
         self.assertEqual(c_bad, 400)
         self.assertIn("no_such_alias", r_bad["error"])
 
+        c_422, r_422 = BridgeComposerQueueService.execute_composer_queue_request(
+            self.paths,
+            {"action": "enqueue", "prompt": "Unbound", "target": "alias:mods"},
+            stdout=self.out,
+        )
+        self.assertEqual(c_422, 422)
+        self.assertTrue("alias set mods" in r_422["error"])
+
         c_rm, r_rm = BridgeComposerQueueService.execute_composer_queue_request(
-            self.paths, {"action": "unalias", "alias": "sprintmc"}, stdout=self.out
+            self.paths, {"action": "rm", "alias": "sprintmc"}, stdout=self.out
         )
         self.assertEqual(c_rm, 200)
         self.assertTrue(r_rm["removed"])

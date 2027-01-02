@@ -249,6 +249,7 @@ class WorkCardLauncher:
         max_bytes: int = MAX_MVIP_BYTES,
         *,
         same_window: bool = False,
+        warmup_turn1: bool = True,
     ) -> Dict[str, Any]:
         """Build /composer-queue enqueue payload with 4 Neon MED Recon seed."""
         # TODO(mxy): shim-sunset — drop legacy window_dock once external callers read target/spawn_mode [when: CLI-HIERARCHY]
@@ -282,6 +283,7 @@ class WorkCardLauncher:
             "tier": self.RECON_TIER,
             "model": self.RECON_MODEL,
             "allow_family_switch": True,
+            "warmup_turn1": bool(warmup_turn1),
             "pack_name": self._formatPackName(work_id),
             "files": mvip["files"],
             "prompt": prompt_txt,
@@ -347,10 +349,13 @@ class WorkCardLauncher:
         dry_run: bool,
         *,
         same_window: bool = False,
+        warmup_turn1: bool = True,
     ) -> Dict[str, Any]:
         """Preview or POST sprint payload to /composer-queue."""
         endpoint = bridge_url.rstrip("/") + self.COMPOSER_QUEUE_ROUTE
-        payload = self.buildSprintPayload(card, same_window=same_window)
+        payload = self.buildSprintPayload(
+            card, same_window=same_window, warmup_turn1=warmup_turn1
+        )
         base: Dict[str, Any] = {
             "ok": True,
             "id": card["id"],
@@ -361,6 +366,7 @@ class WorkCardLauncher:
             "spawn_mode": payload["spawn_mode"],
             "tier": payload["tier"],
             "model": payload["model"],
+            "warmup_turn1": payload["warmup_turn1"],
             "pack_name": payload["pack_name"],
             "files": payload["files"],
             "mvip_bytes": payload["mvip_bytes"],
@@ -419,6 +425,7 @@ class WorkCardLauncher:
         *,
         dry_run: bool = False,
         same_window: bool = False,
+        warmup_turn1: bool = True,
         bridge_url: str = DEFAULT_BRIDGE_URL,
         work_dir: Optional[Path | str] = None,
     ) -> Dict[str, Any]:
@@ -432,7 +439,11 @@ class WorkCardLauncher:
         card = self._catalog.showCard(work_id, work_dir=work_dir)
         if clean_via == "sprint":
             return self._dispatchSprint(
-                card, bridge_url, dry_run=dry_run, same_window=same_window
+                card,
+                bridge_url,
+                dry_run=dry_run,
+                same_window=same_window,
+                warmup_turn1=warmup_turn1,
             )
         return self._dispatchHarness(card, clean_via, dry_run=dry_run)
 

@@ -201,6 +201,28 @@ class TestComposerSprintSeedNormalizer(unittest.TestCase):
         self.assertEqual(passthru["extra_fields"], {})
         self.assertTrue("[SPRINT]" in passthru["prompt"])
 
+    def test_normalize_enqueue_request_alias(self) -> None:
+        """Preserve target_alias selector and warmup_turn1 bool on enqueue items."""
+        res = ComposerSprintSeedNormalizer.normalize_enqueue_request(
+            self.paths,
+            prompt="Route to mods chat.",
+            mode="send",
+            target="current",
+            chat_scope="/app/mods_chat",
+            target_alias="alias:Mods",
+            warmup_turn1=True,
+        )
+        self.assertEqual(res["target_alias"], "mods")
+        self.assertEqual(res["target_selector"], "alias:mods")
+        self.assertTrue(res["extra_fields"]["warmup_turn1"])
+
+        with self.assertRaises(ValueError):
+            ComposerSprintSeedNormalizer.normalize_enqueue_request(
+                self.paths,
+                prompt="Bad warmup type",
+                warmup_turn1="yes",  # type: ignore[arg-type]
+            )
+
     def test_normalize_enqueue_blocks_bad_inputs(self) -> None:
         tok = self.root / "tasks" / "data" / ".exec_auth_token"
         tok.write_text("secret\n", encoding="utf-8")

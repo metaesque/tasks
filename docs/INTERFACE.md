@@ -131,7 +131,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - inspect_batch(self, raw_files: Sequence[str], batch_id: str = '', gear: str = '', target_projects: Optional[Sequence[str]] = None, sprint_id: str = '', session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None, consecutive_stream_drops: int = 0, prior_batch_files: Optional[Sequence[str]] = None, batch_prompt: str = '', batch_title: str = '', active_kv_files: Optional[Sequence[str]] = None, remaining_batches: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any] - Inspect batch files, steering notes, entropy, cards, release guards, & contract.
   - execute_request(cls, paths: WorkspacePaths, body: Mapping[str, Any]) -> Tuple[int, Dict[str, Any]] - Validate and execute a POST /batch-preflight request body.
 
-### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (732 lines, 39,729 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
+### tasks/lib/python/mxy/tasks/BridgeComposerQueueService.py (740 lines, 40,342 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestBridgeComposerQueueService.py))
 
 - Summary: Persistent southbound composer stage/send queue, <=78-col receipts, & route helpers.
 - WMC Imports: mxy.core.workspace.AtomicFileWriter (AtomicFileWriter), mxy.tasks.ExecQueueStore (ExecQueueStore), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.tasks.OsPlatformAdapter (OsPlatformAdapter), mxy.tasks.ComposerSprintSeedNormalizer (ComposerSprintSeedNormalizer), mxy.tasks.ChatAliasStore (ChatAliasStore), mxy.tasks.EmacsPromptExtractor (EmacsPromptExtractor), mxy.tasks.BridgeSecurityGateInspector (BridgeSecurityGateInspector), mxy.tasks.ExecRunner (ExecRunner)
@@ -498,7 +498,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - discover(self, bridge_version: Optional[str] = None, seatbelt_can_apply_fn: Optional[Callable[[], bool]] = None, seatbelt_inherited_fn: Optional[Callable[[], bool]] = None) -> Dict[str, Any] - Build JSON-serializable host OS and optional sibling capability map.
   - execute_request(cls, paths: WorkspacePaths, bridge_version: Optional[str] = None, os_adapter: Optional[OsPlatformAdapter] = None) -> Tuple[int, Dict[str, Any]] - Execute GET /capabilities and return (200, capabilities_payload).
 
-### tasks/lib/python/mxy/tasks/CaptureDirectiveValidator.py (748 lines, 40,939 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestCaptureDirectiveValidator.py))
+### tasks/lib/python/mxy/tasks/CaptureDirectiveValidator.py (749 lines, 40,931 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestCaptureDirectiveValidator.py))
 
 - Summary: Schema validator for Mode B [ATTACH], [SPRINT], and [SPRINT_UPDATE] directives.
 - WMC Imports: mxy.tasks.AppendDirectiveApplier (AppendDirectiveApplier), mxy.tasks.MemDirectiveApplier (MemDirectiveApplier)
@@ -584,7 +584,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - is_candidate_download(self, filename: str) -> bool - Return True if filename matches Gemini's one-click code download naming.
   - find_newest_download(self, downloads_dir: Path, watermark_mtime: float = 0.0, max_age_hours: float = 168.0) -> Optional[Path] - Locate newest unprocessed Gemini download file newer than watermark_mtime.
 
-### tasks/lib/python/mxy/tasks/ChatAliasStore.py (314 lines, 12,132 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestChatAliasStore.py))
+### tasks/lib/python/mxy/tasks/ChatAliasStore.py (362 lines, 13,811 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestChatAliasStore.py))
 
 - Summary: Atomic store and tab-selector resolver for symbolic Gemini chat aliases.
 - WMC Imports: mxy.core.workspace.AtomicFileWriter (AtomicFileWriter)
@@ -595,6 +595,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - loadAliases(self) -> Dict[str, Dict[str, Any]] - Load and sanitize persisted symbolic chat aliases from disk.
   - saveAliases(self, aliases: Mapping[str, Dict[str, Any]]) -> None - Atomically persist aliases map to chat_aliases.json.
   - manageAliases(self, action: str = 'aliases', alias: Optional[str] = None, chat_id: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None, selector: Optional[Any] = None, tabs: Sequence[Mapping[str, Any]] = (), tab_resolver: Optional[Callable[[Any, Sequence[Mapping[str, Any]]], Tuple[Optional[Any], Optional[str], str]]] = None) -> Dict[str, Any] - Set, delete, or list persistent symbolic chat aliases.
+  - validateAttachTarget(cls, raw_target: Any, valid_targets: Sequence[str] = ('new', 'current')) -> Tuple[Optional[str], Optional[str]] - Validate [ATTACH] target ('new', 'current', or 'alias:<slug>').
   - resolveTargetAlias(self, target: str, chat_scope: Optional[str], tab_id: Optional[Any], valid_targets: Sequence[str] = ('current', 'new')) -> Tuple[str, Optional[str], Optional[Any], Optional[str]] - Resolve symbolic target=<alias> into (target, scope, tab_id, slug).
   - matchSwitchSelector(self, raw_selector: str, tabs: Sequence[Mapping[str, Any]]) -> Optional[Tuple[Optional[Any], Optional[str], str]] - Match an alias selector against open tabs or return None if unaliased.
 
@@ -695,7 +696,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - format_markdown(cls, cards: Sequence[Mapping[str, Any]], cycle_warnings: Sequence[Mapping[str, Any]] = ()) -> str - Render zero-backtick Markdown for collaborator AST cards and cycle warnings.
   - inspect_collaborators(self, target_files: Sequence[str], batch_prompt: str = '', active_kv_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Collect unhydrated collaborator AST cards, cycle warnings, and Markdown.
 
-### tasks/lib/python/mxy/tasks/ComposerSprintSeedNormalizer.py (543 lines, 21,861 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestComposerSprintSeedNormalizer.py))
+### tasks/lib/python/mxy/tasks/ComposerSprintSeedNormalizer.py (564 lines, 22,984 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestComposerSprintSeedNormalizer.py))
 
 - Summary: Pre-seeded [SPRINT] manifest normalizer for /composer-queue items.
 - Class ComposerSprintSeedNormalizer - Normalizes /composer-queue items and pre-seeded [SPRINT] wave manifests.
@@ -703,7 +704,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolve_file_specs(cls, paths: WorkspacePaths, files: Optional[Sequence[str]], file_specs: Optional[Sequence[Mapping[str, Any]]], pack_name: Optional[str], pack_mode: str = 'auto') -> List[Dict[str, Any]] - Validate secret blocks and pack or resolve composer file_specs.
   - normalize_enqueue_fields(cls, prompt: str, mode: str, target: str, gear: str, resolved_specs: Sequence[Mapping[str, Any]], chat_scope: Optional[str], tab_id: Optional[Any]) -> Tuple[str, str, str, str, Optional[Any], Optional[str], str] - Validate and normalize mode, target, gear, prompt, tab, and selector.
   - build_runtime_plan_and_seed_state(cls, manifest: Mapping[str, Any], shared_text_files: Sequence[str], turn1_prompt: str, turn1_gear: str, pack_name: str, should_send: bool) -> Dict[str, Any] - Construct seed_sprint_state matching GemX SprintController handoffs.
-  - normalize_enqueue_request(cls, paths: WorkspacePaths, prompt: str = '', mode: str = 'stage', target: str = 'current', gear: str = 'NONE', files: Optional[Sequence[str]] = None, file_specs: Optional[Sequence[Mapping[str, Any]]] = None, pack_name: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None, wave_pack_rel: Optional[str] = None) -> Dict[str, Any] - Normalize a standard or pre-seeded [SPRINT] composer enqueue payload.
+  - normalize_enqueue_request(cls, paths: WorkspacePaths, prompt: str = '', mode: str = 'stage', target: str = 'current', gear: str = 'NONE', files: Optional[Sequence[str]] = None, file_specs: Optional[Sequence[Mapping[str, Any]]] = None, pack_name: Optional[str] = None, chat_scope: Optional[str] = None, tab_id: Optional[Any] = None, wave_pack_rel: Optional[str] = None, target_alias: Optional[str] = None, warmup_turn1: Optional[bool] = None) -> Dict[str, Any] - Normalize a standard or pre-seeded [SPRINT] composer enqueue payload.
 
 ### tasks/lib/python/mxy/tasks/ContinuousTestScheduler.py (319 lines, 11,809 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestContinuousTestScheduler.py))
 
@@ -2214,16 +2215,16 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
   - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
-### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (470 lines, 17,982 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
+### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (481 lines, 18,329 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
 
 - Summary: Direct multi-lane work-card launcher for sprint, agy, and local_farm.
 - WMC Imports: mxy.core (workspace)
 - Class WorkCardLauncher - Dispatches work cards to ChatX sprint composer-queue or magent harness.
   - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None, http_post_fn: Optional[HttpPostFn] = None, run_cmd_fn: Optional[RunCmdFn] = None) -> None - Bind zero-CWD workspace root, catalog, and injectable I/O seams.
   - buildMvipPack(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Select <= max_bytes MVIP router files for card target_projects.
-  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES, *, same_window: bool = False) -> Dict[str, Any] - Build /composer-queue enqueue payload with 4 Neon MED Recon seed.
+  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES, *, same_window: bool = False, warmup_turn1: bool = True) -> Dict[str, Any] - Build /composer-queue enqueue payload with 4 Neon MED Recon seed.
   - buildHarnessArgv(self, card: Mapping[str, Any], via: str) -> List[str] - Build zero-CWD magent harness run argv with --provider and --verify.
-  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, same_window: bool = False, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
+  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, same_window: bool = False, warmup_turn1: bool = True, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
   - formatLaunchReport(cls, result: Mapping[str, Any]) -> str - Render a concise zero-backtick ASCII launch receipt or preview.
 
 ### tasks/lib/python/mxy/tasks/WorkCardReconciler.py (461 lines, 18,308 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardReconciler.py))

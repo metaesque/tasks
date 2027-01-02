@@ -207,11 +207,14 @@ class BridgeComposerQueueService:
 
     @staticmethod
     def _extract_launch_extras(body: Mapping[str, Any]) -> Dict[str, Any]:
-        """Extract validated sprint-discovery and window metadata from body."""
+        """Extract validated sprint-discovery, warmup, and window metadata."""
         # TODO(mxy): refactor — split BridgeComposerQueueService (732/750L) into mxy.tasks.bridge [when: 2F-3]
         extras: Dict[str, Any] = {}
         if body.get("start_sprint_discovery") or body.get("startSprintDiscovery"):
             extras["start_sprint_discovery"] = True
+        raw_warm = body.get("warmup_turn1") if "warmup_turn1" in body else body.get("warmupTurn1")
+        if isinstance(raw_warm, bool):
+            extras["warmup_turn1"] = raw_warm
         for key, alt in (
             ("sprint_id", "sprintId"), ("title", "title"), ("autonomy_mode", "autonomyMode"),
             ("tier", "tier"), ("spawn_mode", "spawnMode"), ("window_dock", "windowDock"),
@@ -247,10 +250,12 @@ class BridgeComposerQueueService:
         clean_prompt, prep_gear, eff_model, eff_slug, eff_switch = self._prepare_home_row_routing(
             prompt, gear, model=model, allow_family_switch=allow_family_switch
         )
+        raw_warm = extra_fields.get("warmup_turn1") if isinstance(extra_fields, Mapping) else None
         norm = ComposerSprintSeedNormalizer.normalize_enqueue_request(
             self.paths, prompt=clean_prompt, mode=mode, target=eff_target_in, gear=prep_gear,
             files=files, file_specs=file_specs, pack_name=pack_name,
             chat_scope=eff_scope_in, tab_id=eff_tab_in, wave_pack_rel=wave_pack_rel,
+            target_alias=alias_slug, warmup_turn1=raw_warm if isinstance(raw_warm, bool) else None,
         )
         eff_mode, eff_target, eff_prompt = norm["mode"], norm["target"], norm["prompt"]
         resolved_specs = norm["file_specs"]
@@ -622,7 +627,7 @@ class BridgeComposerQueueService:
         if isinstance(raw_open_tabs, list):
             svc.record_open_tabs(raw_open_tabs, last_focused_tab_id=body.get("last_focused_tab_id"))
         try:
-            if action in ("alias", "set_alias", "unalias", "remove_alias", "delete_alias", "aliases", "list_aliases"):
+            if action in ("alias", "set_alias", "rm", "unalias", "remove_alias", "delete_alias", "aliases", "list_aliases"):
                 res = svc.manage_aliases(
                     action=action, alias=str(body.get("alias") or body.get("name") or "") or None,
                     chat_id=str(body["chat_id"]).strip() if body.get("chat_id") else None,
@@ -675,7 +680,10 @@ class BridgeComposerQueueService:
                 return 200, {"ok": True, "summary": svc.peek_status_summary()}
             return 400, {"ok": False, "error": f"Unknown /composer-queue action: {action}"}
         except ValueError as exc:
-            return 400, {"ok": False, "error": str(exc)}
+            err_msg = str(exc)
+            raw_tgt = str(body.get("target") or "").strip().lower()
+            code = 422 if (action == "enqueue" and raw_tgt.startswith("alias:") and "Unknown chat alias" in err_msg) else 400
+            return code, {"ok": False, "error": err_msg}
 
     @classmethod
     def execute_exec_queue_request(

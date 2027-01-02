@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
+Scope: tasks | Listed Files: 375 (21.31M) | Collapsed Cache Dirs: 4 (391 files)
 
 ## tasks (5 files, 17.0K)
 - .gitignore | 1.3K 73L
@@ -31,17 +31,17 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L | cli; fn:build_parser,main
 - sync_todos.py | 25.9K 627L | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (7 files, 14.82M)
+## tasks/data (7 files, 14.91M)
 - .gitignore | 152B 11L
-- file_attributions.json | 1.30M 31257L
-- index_mtime_cache.json | 1.79M 241L
-- operator_runbook.json | 295.4K 7017L | json:dict(schema_version,updated_at,sprints)
-- OPERATOR_RUNBOOK.md | 199.3K 3524L
+- file_attributions.json | 1.31M 31517L
+- index_mtime_cache.json | 1.80M 241L
+- operator_runbook.json | 297.0K 7069L | json:dict(schema_version,updated_at,sprints)
+- OPERATOR_RUNBOOK.md | 200.3K 3551L
 - RECENT_FEATURES.md | 120.7K 2298L
-- symbol_index.json | 11.13M large
+- symbol_index.json | 11.19M large
 - [cache/archive] handoffs/ | 8 files, 88.1K (collapsed)
-- [cache/archive] logs/ | 10 files, 25.63M (collapsed)
-- [cache/archive] sprints/ | 365 files, 10.54M (collapsed)
+- [cache/archive] logs/ | 11 files, 25.94M (collapsed)
+- [cache/archive] sprints/ | 369 files, 10.60M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
 ## tasks/data/health (1 files, 3.9K)
@@ -50,14 +50,14 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 ## tasks/data/network (1 files, 505B)
 - metaclaw_network.pac | 505B bin
 
-## tasks/docs (8 files, 459.8K)
+## tasks/docs (8 files, 460.1K)
 - AGENTS.md | 2.4K 37L
 - CHANGELOG.md | 38.4K 658L
 - CLI.md | 26.3K 453L
 - DECISIONS.md | 10.5K 167L
 - DESIGN.md | 7.8K 129L
 - IMPLEMENTATION.md | 1.8K 34L
-- INTERFACE.md | 371.3K 2465L
+- INTERFACE.md | 371.6K 2466L
 - ROADMAP.md | 1.2K 23L
 
 ## tasks/lib/python/mxy/tasks (160 files, 3.26M)
@@ -72,7 +72,7 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - BatchPromptSlicePlanner.py | 11.4K 272L | ✓test; cls:BatchPromptSlicePlanner(4m:extract_prompt_tokens,select_monolith_slices,extract_readonly_paths,plan_batch_hydration)
 - BatchTailCoalescer.py | 8.7K 225L | ✓test; cls:BatchTailCoalescer(8m:isTrivialMetadataFile,isSubstantiveBatch,computeFileCap,estimateFileOutputBytes,estimateBatchOutputBytes,canCoalesceTail,mergeBatches,coalesceTailBatches)
 - BridgeBatchPreflightInspector.py | 37.2K 630L | ✓test; cls:BridgeBatchPreflightInspector(5m:infer_target_projects,inspect_file,format_contract_markdown,inspect_batch,execute_request)
-- BridgeComposerQueueService.py | 38.8K 732L | ✓test; cls:BridgeComposerQueueService(16m:utc_now_iso,queue_path,aliases_path,manage_aliases,format_banner_line,enqueue_item,record_open_tabs,list_tabs,+8)
+- BridgeComposerQueueService.py | 39.4K 740L | ✓test; cls:BridgeComposerQueueService(16m:utc_now_iso,queue_path,aliases_path,manage_aliases,format_banner_line,enqueue_item,record_open_tabs,list_tabs,+8)
 - BridgeConcurrencyCoordinator.py | 27.1K 689L | ✓test; cls:BridgeConcurrencyCoordinator(14m:reset_state,index_lock,expand_write_scopes,infer_quarantine_write_scopes,infer_ingest_write_scopes,acquire_locks,release_locks,set_operation,+6)
 - BridgeDiagnosticsAndProbeRoutes.py | 30.5K 566L | ✓test; cls:BridgeDiagnosticsAndProbeRoutes(10m:normalize_file_pad_id,read_last_test_status,run_tests_for_projects,execute_run_tests_request,execute_ack_test_run,execute_ui_snapshot_request,execute_report_issue_request,execute_probe_request,+2)
 - BridgeEmailService.py | 21.8K 558L | ✓test; cls:BridgeEmailService(7m:email_drafts_dir,check_ingest_noop,execute_email_accounts,execute_email_read,execute_email_draft,handle_get_route,handle_post_route)
@@ -97,19 +97,19 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - BridgeVendorAndIndexSyncer.py | 16.9K 420L | ✓test; cls:BridgeVendorAndIndexSyncer(6m:resolveVendorEngineCls,collectProjectsToSync,autoSyncCommonVendors,autoSyncPromptCatalogs,shouldDeferWorkspaceInterface,refreshIndexesAfterWrite)
 - BridgeWorkspaceCatalog.py | 29.8K 727L | ✓test; cls:BridgeWorkspaceCatalog(11m:compute_sha12_text,cached_file_sha12,parse_bundle_manifest_entries,load_canonical_prompts,load_prompt_registry_response,ensure_fresh_project_bundles,stitch_workspace_interface,stitch_workspace_inventory,+3)
 - CapabilityDiscoveryService.py | 7.0K 174L | ✓test; cls:CapabilityDiscoveryService(4m:probe_sibling,is_sibling_available,discover,execute_request)
-- CaptureDirectiveValidator.py | 40.0K 748L | ✓test; cls:CaptureDirectiveValidator(16m:validate_attach_directive,validate_append_directive,validate_mem_directive,validate_fence_categories,normalize_manual_action,validate_manual_actions,derive_test_mirror_path,is_valid_sprint_id,+8)
+- CaptureDirectiveValidator.py | 40.0K 749L | ✓test; cls:CaptureDirectiveValidator(16m:validate_attach_directive,validate_append_directive,validate_mem_directive,validate_fence_categories,normalize_manual_action,validate_manual_actions,derive_test_mirror_path,is_valid_sprint_id,+8)
 - CaptureFenceCategoryValidator.py | 13.3K 326L | ✓test; cls:CaptureFenceCategoryValidator(7m:classifyChannel,collectCategories,scanRawFenceChannels,validateCategories,validateParseResult,validateRawFence,reconcileParseResult)
 - CaptureFilenameGate.py | 5.5K 135L | ✓test; cls:CaptureFilenameGate(6m:hasConjunctionStem,formatViolationMessage,validateNewFilePath,collectViolations,validateParseResult,reconcileParseResult)
 - CaptureLaunchAndDownloadHelper.py | 16.0K 363L | ✓test; cls:CaptureLaunchAndDownloadHelper(8m:format_short_pack_name,is_data_only_artifact_path,is_data_only_launch_payload,is_batchless_sprint_object,parse_sprint_launch_text,write_pending_sprint_launch,is_candidate_download,find_newest_download)
 - CaptureParser.py | 56.2K 1203L | ✓test; cls:CaptureParser(20m:extract_error_line,parse_file_tag_arg,parse_patch_tag_arg,match_tag_line,split_read_spec,validate_patch_payload,validate_append_directive,validate_read_directive,+12)
-- ChatAliasStore.py | 11.8K 314L | ✓test; cls:ChatAliasStore(7m:utcNowIso,aliasesPath,loadAliases,saveAliases,manageAliases,resolveTargetAlias,matchSwitchSelector)
+- ChatAliasStore.py | 13.5K 362L | ✓test; cls:ChatAliasStore(8m:utcNowIso,aliasesPath,loadAliases,saveAliases,manageAliases,validateAttachTarget,resolveTargetAlias,matchSwitchSelector)
 - ChatPresetCatalog.py | 35.9K 744L | ✓test; cls:ChatPresetCatalog(9m:load_config,cap_recon_seed_files,resolve_preset_files,compose_preset_prompt,get_preset,list_presets,seed_preset,handle_get_presets,+1)
 - ClassConstantAndImportIndexer.py | 25.9K 607L | ✓test; cls:ClassConstantAndImportIndexer(12m:scan_python_import_header,collect_import_bound_names,validate_split_imports_replace,canonicalize_split_imports_replace,index_python_class_attributes,index_python_top_class_assign,scan_js_expr_end,hunk_join_sep,+4)
 - CliReferenceGenerator.py | 32.4K 745L | ✓test; cls:CliReferenceGenerator(10m:discoverFormalProjects,sanitizeText,introspectPythonCli,introspectJsCli,parseMakefileTargets,renderProjectCli,generateProjectCli,renderWrapperSummary,+2)
 - CliTestPlanner.py | 7.8K 197L | ✓test; cls:CliTestPlanner(6m:parseAffectedPaths,validateSlowestLimit,discoverFormalProjects,inferAffectedProjects,planAffectedSpecs,formatSlowestReport)
 - CodeValidator.py | 32.1K 743L | ✓test; cls:CodeValidator(16m:clear_js_syntax_cache,clean_zero_width,unescape_brackets,normalize_pipe_escapes,unwrap_stream_links,unwrap_inline_code_stream_links,count_leading_backticks,strip_outer_fence,+8)
 - CollaboratorAstCardBuilder.py | 18.6K 440L | ✓test; cls:CollaboratorAstCardBuilder(7m:clear_cache,summarize_file_card,discover_unhydrated_collaborators,collect_cards,detect_import_cycles,format_markdown,inspect_collaborators)
-- ComposerSprintSeedNormalizer.py | 21.3K 543L | ✓test; cls:ComposerSprintSeedNormalizer(5m:extract_standalone_sprint_json,resolve_file_specs,normalize_enqueue_fields,build_runtime_plan_and_seed_state,normalize_enqueue_request)
+- ComposerSprintSeedNormalizer.py | 22.4K 564L | ✓test; cls:ComposerSprintSeedNormalizer(5m:extract_standalone_sprint_json,resolve_file_specs,normalize_enqueue_fields,build_runtime_plan_and_seed_state,normalize_enqueue_request)
 - ContinuousTestScheduler.py | 11.5K 319L | ✓test; cls:ContinuousTestScheduler(5m:discoverProjects,runProjectTests,runCanaries,runOnce,runLoop)
 - CorpusPostBatchHookDispatcher.py | 26.4K 593L | ✓test; cls:CorpusPostBatchHookDispatcher(9m:register_hook,clear_hooks,is_builtin_hook,load_audiox_module,verify_summary_zero_jsonl,run_transcribe_chunk,run_corpus_layer_a,run_corpus_layer_b,+1)
 - DaemonCodeWatchdog.py | 23.3K 577L | ✓test; cls:DaemonCodeWatchdog(16m:buildSelfCheckArgv,runSelfCheck,snapshot,latestMtimeNs,diffSnapshot,noteIngestActivity,beginInFlight,endInFlight,+8)
@@ -211,7 +211,7 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - WorkBacklogSplitter.py | 20.4K 543L | ✓test; cls:WorkBacklogSplitter(6m:resolveSourcePath,resolveWorkDir,parseBacklog,loadSplitState,planSplit,split)
 - WorkCardCatalog.py | 12.6K 331L | ✓test; cls:WorkCardCatalog(6m:resolveWorkDir,findCard,showCard,addCard,formatShowReport,formatAddReport)
 - WorkCardCodec.py | 22.1K 621L | ✓test; cls:WorkCardCodec(15m:normalizeLf,computeSha256,normalizeId,normalizeProject,normalizeProjects,extractProjectsFromProse,canonicalIdKeys,normalizeDeps,+7)
-- WorkCardLauncher.py | 17.6K 470L | ✓test; cls:WorkCardLauncher(5m:buildMvipPack,buildSprintPayload,buildHarnessArgv,launch,formatLaunchReport)
+- WorkCardLauncher.py | 17.9K 481L | ✓test; cls:WorkCardLauncher(5m:buildMvipPack,buildSprintPayload,buildHarnessArgv,launch,formatLaunchReport)
 - WorkCardReconciler.py | 17.9K 461L | ✓test; cls:WorkCardReconciler(9m:resolveWorkDir,resolveSprintsDir,resolveCompletedDoc,extractMonth,collectLedgerEvidence,parseCompletedDoc,collectEvidence,planReconcile,+1)
 - WorkIndexCompiler.py | 18.5K 508L | ✓test; cls:WorkIndexCompiler(9m:resolveWorkDir,priorityWeight,expandLockScopes,scanCards,evaluateReadiness,solveWave,selectNextWave,renderIndexMarkdown,+1)
 - WorkPortfolioCli.py | 24.9K 690L | ✓test; cls:WorkPortfolioCli(10m:buildParser,formatSplitReport,formatIndexReport,formatWaveReport,formatReconcileReport,formatShowReport,formatAddReport,formatLaunchReport,+2)
@@ -228,7 +228,7 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - HealthMatrixAssets.py | 12.0K 259L | ✓test; cls:HealthMatrixAssets(8m:escape,openTag,closeTag,wrapTag,renderSparklineSvg,renderCss,renderJs,renderDocument)
 - HealthPortalServer.py | 15.0K 372L | ✓test; cls:HealthPortalServer(7m:resolvePort,discoverCanaryDomains,buildSummary,listActions,executeAction,dispatchRequest,createHttpServer)
 
-## tasks/tests/python/mxy/tasks (165 files, 2.39M)
+## tasks/tests/python/mxy/tasks (165 files, 2.40M)
 - __init__.py | 1.0K 29L
 - TestAddendumNumberer.py | 1.6K 46L | cli; cls:TestAddendumNumberer(2m)
 - TestAppendDirectiveApplier.py | 9.2K 209L | cli; cls:TestAppendDirectiveApplier(9m)
@@ -240,7 +240,7 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - TestBatchPromptSlicePlanner.py | 9.0K 204L | cli; cls:TestBatchPromptSlicePlanner(9m)
 - TestBatchTailCoalescer.py | 6.8K 177L | cli; cls:TestBatchTailCoalescer(6m)
 - TestBridgeBatchPreflightInspector.py | 51.5K 943L | cli; cls:TestBridgeBatchPreflightInspector(27m)
-- TestBridgeComposerQueueService.py | 29.3K 723L | cli; cls:TestBridgeComposerQueueService(17m)
+- TestBridgeComposerQueueService.py | 29.8K 734L | cli; cls:TestBridgeComposerQueueService(17m)
 - TestBridgeConcurrencyCoordinator.py | 18.6K 447L | cli; cls:TestBridgeConcurrencyCoordinator(10m)
 - TestBridgeDiagnosticsAndProbeRoutes.py | 32.8K 740L | cli; cls:_FakeSeatbeltRunner(0m),_FailingSeatbeltRunner(0m),+6
 - TestBridgeEmailService.py | 11.8K 309L | cli; cls:_FakeImap(4m),_FakeHandler(0m),+1
@@ -265,12 +265,12 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - TestBridgeVendorAndIndexSyncer.py | 14.4K 276L | cli; cls:TestBridgeVendorAndIndexSyncer(11m)
 - TestBridgeWorkspaceCatalog.py | 9.9K 209L | cli; cls:TestBridgeWorkspaceCatalog(6m)
 - TestCapabilityDiscoveryService.py | 4.8K 113L | cli; cls:TestCapabilityDiscoveryService(4m)
-- TestCaptureDirectiveValidator.py | 35.8K 747L | cli; cls:TestCaptureDirectiveValidator(17m)
+- TestCaptureDirectiveValidator.py | 36.3K 744L | cli; cls:TestCaptureDirectiveValidator(17m)
 - TestCaptureFenceCategoryValidator.py | 9.2K 194L | cli; cls:TestCaptureFenceCategoryValidator(5m)
 - TestCaptureFilenameGate.py | 4.8K 113L | cli; cls:TestCaptureFilenameGate(6m)
 - TestCaptureLaunchAndDownloadHelper.py | 11.0K 280L | cli; cls:TestCaptureLaunchAndDownloadHelper(8m)
 - TestCaptureParser.py | 39.8K 841L | cli; cls:TestCaptureParser(18m),TestCaptureParserRfqDirective(1m)
-- TestChatAliasStore.py | 2.9K 74L | cli; cls:TestChatAliasStore(4m)
+- TestChatAliasStore.py | 4.5K 106L | cli; cls:TestChatAliasStore(6m)
 - TestChatPresetCatalog.py | 37.9K 736L | cli; cls:TestChatPresetCatalog(16m)
 - TestChatxSprintCli.py | 30.0K 734L | cls:TestChatxSprintCli(17m)
 - TestClassConstantAndImportIndexer.py | 10.5K 241L | cli; cls:TestClassConstantAndImportIndexer(8m)
@@ -279,7 +279,7 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - TestCliTestPlanner.py | 8.3K 180L | cli; cls:TestCliTestPlanner(7m)
 - TestCodeValidator.py | 24.0K 544L | cli; cls:TestCodeValidator(17m)
 - TestCollaboratorAstCardBuilder.py | 8.1K 168L | cli; cls:TestCollaboratorAstCardBuilder(8m)
-- TestComposerSprintSeedNormalizer.py | 9.9K 249L | cli; cls:TestComposerSprintSeedNormalizer(7m)
+- TestComposerSprintSeedNormalizer.py | 10.7K 271L | cli; cls:TestComposerSprintSeedNormalizer(8m)
 - TestContinuousTestScheduler.py | 8.0K 198L | cli; cls:TestContinuousTestScheduler(6m)
 - TestCorpusPostBatchHookDispatcher.py | 25.6K 577L | cli; cls:TestCorpusPostBatchHookDispatcher(13m)
 - TestDaemonCodeWatchdog.py | 25.8K 666L | cli; cls:TestDaemonCodeWatchdog(18m)
@@ -384,7 +384,7 @@ Scope: tasks | Listed Files: 375 (21.21M) | Collapsed Cache Dirs: 4 (386 files)
 - TestWorkBacklogSplitter.py | 11.1K 273L | cli; cls:TestWorkBacklogSplitter(13m)
 - TestWorkCardCatalog.py | 8.5K 225L | cli; cls:TestWorkCardCatalog(13m)
 - TestWorkCardCodec.py | 9.8K 245L | cli; cls:TestWorkCardCodec(16m)
-- TestWorkCardLauncher.py | 17.6K 443L | cli; cls:TestWorkCardLauncher(16m)
+- TestWorkCardLauncher.py | 18.1K 456L | cli; cls:TestWorkCardLauncher(16m)
 - TestWorkCardReconciler.py | 8.4K 223L | cli; cls:TestWorkCardReconciler(7m)
 - TestWorkIndexCompiler.py | 11.9K 325L | cli; cls:TestWorkIndexCompiler(12m)
 - TestWorkPortfolioCli.py | 18.3K 534L | cli; cls:TestWorkPortfolioCli(16m)

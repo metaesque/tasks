@@ -38,6 +38,7 @@ class TestCaptureDirectiveValidator(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_validate_attach_directive_and_launch(self) -> None:
+        """Verify [ATTACH] target (including alias:<slug>), seed, and launch helpers."""
         att, att_err = CaptureDirectiveValidator.validate_attach_directive(
             self.paths, self.validator,
             json.dumps({"target": "new", "mode": "auto", "gear": "HIGH", "files": ["@bundle:alpha"]})
@@ -45,26 +46,29 @@ class TestCaptureDirectiveValidator(unittest.TestCase):
         self.assertIsNone(att_err)
         assert att is not None
         self.assertEqual(att["gear"], "HIGH")
-
+        att_al, al_err = CaptureDirectiveValidator.validate_attach_directive(
+            self.paths, self.validator,
+            json.dumps({"target": "alias:Mods", "files": ["@bundle:alpha"], "prompt": "Ping."})
+        )
+        self.assertIsNone(al_err)
+        assert att_al is not None
+        self.assertEqual(att_al["target"], "alias:mods")
+        bad_al, bad_err = CaptureDirectiveValidator.validate_attach_directive(
+            self.paths, self.validator, json.dumps({"target": "alias:current", "prompt": "Bad."})
+        )
+        self.assertIsNone(bad_al)
+        self.assertTrue("Reserved target" in (bad_err or ""))
         seed, seed_err = CaptureDirectiveValidator.validate_sprint_seed_manifest(
-            self.paths, self.validator, json.dumps({ "sprint_id": "s-1", "title": "Seed 1",
-            "target_projects": ["alpha"], "prompt": "Discover files.", })
+            self.paths, self.validator, json.dumps({"sprint_id": "s-1", "title": "Seed 1", "target_projects": ["alpha"], "prompt": "Discover files."})
         )
         self.assertIsNone(seed_err)
         assert seed is not None
         self.assertEqual(seed["autonomy_mode"], "yolo")
-
-        parser = CaptureParser(self.paths, self.validator)
-        kind, payload, l_err = CaptureDirectiveValidator.parse_sprint_launch_text(
-            parser, json.dumps(seed)
-        )
-        self.assertIsNone(l_err)
-        self.assertEqual(kind, "seed")
+        kind, payload, l_err = CaptureDirectiveValidator.parse_sprint_launch_text(CaptureParser(self.paths, self.validator), json.dumps(seed))
+        self.assertEqual((l_err, kind), (None, "seed"))
         assert payload is not None
-        rec = CaptureDirectiveValidator.write_pending_sprint_launch(self.paths, "seed", payload)
-        self.assertTrue(rec["launch_id"].startswith("launch-s-1-"))
-        self.assertTrue(CaptureDirectiveValidator.is_candidate_download("gemini-code (2).txt"))
-        self.assertFalse(CaptureDirectiveValidator.is_candidate_download("gemini-code.txt.done"))
+        self.assertTrue(CaptureDirectiveValidator.write_pending_sprint_launch(self.paths, "seed", payload)["launch_id"].startswith("launch-s-1-"))
+        self.assertTrue(CaptureDirectiveValidator.is_candidate_download("gemini-code (2).txt") and not CaptureDirectiveValidator.is_candidate_download("gemini-code.txt.done"))
 
     def test_validate_sprint_manifest_and_seed(self) -> None:
         man, man_err = CaptureDirectiveValidator.validate_sprint_manifest(
@@ -476,16 +480,9 @@ class TestCaptureDirectiveValidator(unittest.TestCase):
         self.assertTrue(omitted["batches"][0]["run_tests"])
 
         design_seed, err_d = CaptureDirectiveValidator.validate_sprint_seed_manifest(
-            self.paths,
-            self.validator,
-            json.dumps({
-                "sprint_id": "K-DES",
-                "title": "Design Seed",
-                "kind": "DESIGN",
-                "autonomy_mode": "yolo",
-                "target_projects": ["alpha"],
-                "objective": "Co-design ADR.",
-            }),
+            self.paths, self.validator, json.dumps({ "sprint_id": "K-DES", "title": "Design Seed",
+            "kind": "DESIGN", "autonomy_mode": "yolo", "target_projects": ["alpha"],
+            "objective": "Co-design ADR.", })
         )
         self.assertIsNone(err_d)
         assert design_seed is not None

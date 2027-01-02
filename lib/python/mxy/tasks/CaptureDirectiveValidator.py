@@ -8,6 +8,7 @@ from .BatchEntropyCalibrator import BatchEntropyCalibrator
 from .CaptureFenceCategoryValidator import CaptureFenceCategoryValidator
 from .CaptureFilenameGate import CaptureFilenameGate
 from .CaptureLaunchAndDownloadHelper import CaptureLaunchAndDownloadHelper
+from .ChatAliasStore import ChatAliasStore
 from .CodeValidator import CodeValidator
 from .SprintArchetypeValidator import SprintArchetypeValidator
 from .WorkspacePaths import WorkspacePaths
@@ -113,9 +114,9 @@ class CaptureDirectiveValidator:
             return None, f"Invalid JSON in [ATTACH] block: {j_err}"
         if not isinstance(parsed, dict):
             return None, "[ATTACH] payload must be a JSON object."
-        target = str(parsed.get("target") or "new").strip().lower()
-        if target not in cls.VALID_ATTACH_TARGETS:
-            return None, f"Invalid [ATTACH] target {target!r}; expected 'new' or 'current'."
+        target, t_err = ChatAliasStore.validateAttachTarget(parsed.get("target"))
+        if t_err is not None or target is None:
+            return None, t_err
         mode = str(parsed.get("mode") or "auto").strip().lower()
         if mode not in cls.VALID_ATTACH_MODES:
             return None, f"Invalid [ATTACH] mode {mode!r}; expected 'auto', 'pack', or 'individual'."

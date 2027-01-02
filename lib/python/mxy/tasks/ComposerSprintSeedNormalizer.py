@@ -373,8 +373,15 @@ class ComposerSprintSeedNormalizer:
         chat_scope: Optional[str] = None,
         tab_id: Optional[Any] = None,
         wave_pack_rel: Optional[str] = None,
+        target_alias: Optional[str] = None,
+        warmup_turn1: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Normalize a standard or pre-seeded [SPRINT] composer enqueue payload."""
+        norm_alias = str(target_alias or "").strip().lower() or None
+        if norm_alias and norm_alias.startswith("alias:"):
+            norm_alias = norm_alias[6:].strip() or None
+        if warmup_turn1 is not None and not isinstance(warmup_turn1, bool):
+            raise ValueError("Composer 'warmup_turn1' must be a boolean.")
         inner_json = cls.extract_standalone_sprint_json(prompt)
         if inner_json is not None:
             validator = CodeValidator()
@@ -413,6 +420,8 @@ class ComposerSprintSeedNormalizer:
                         chat_scope=chat_scope,
                         tab_id=tab_id,
                         wave_pack_rel=wave_pack_rel,
+                        target_alias=norm_alias,
+                        warmup_turn1=warmup_turn1,
                     )
 
         merged_files = list(files or ())
@@ -432,17 +441,22 @@ class ComposerSprintSeedNormalizer:
         ) = cls.normalize_enqueue_fields(
             prompt, mode, target, gear, resolved_specs, chat_scope, tab_id
         )
+        eff_selector = f"alias:{norm_alias}" if norm_alias else target_selector
+        extra_fields: Dict[str, Any] = {}
+        if warmup_turn1 is not None:
+            extra_fields["warmup_turn1"] = warmup_turn1
         return {
             "mode": eff_mode,
             "target": eff_target,
-            "target_selector": target_selector,
+            "target_alias": norm_alias,
+            "target_selector": eff_selector,
             "gear": eff_gear,
             "prompt": eff_prompt,
             "file_specs": resolved_specs,
             "pack_name": pack_name,
             "chat_scope": norm_scope,
             "tab_id": norm_tab,
-            "extra_fields": {},
+            "extra_fields": extra_fields,
         }
 
     @classmethod
@@ -458,6 +472,8 @@ class ComposerSprintSeedNormalizer:
         chat_scope: Optional[str],
         tab_id: Optional[Any],
         wave_pack_rel: Optional[str],
+        target_alias: Optional[str] = None,
+        warmup_turn1: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Build Batch-1 files, prompt, gear, and seed_sprint_state for a wave."""
         batch1 = manifest["batches"][0]
@@ -524,20 +540,25 @@ class ComposerSprintSeedNormalizer:
             pack_name=eff_pack_name,
             should_send=(eff_mode == "send"),
         )
+        extra_fields: Dict[str, Any] = {
+            "sprint_id": norm_manifest["sprint_id"],
+            "is_preseeded_sprint": True,
+            "sprint_manifest": norm_manifest,
+            "seed_sprint_state": seed_state,
+        }
+        if warmup_turn1 is not None:
+            extra_fields["warmup_turn1"] = warmup_turn1
+        eff_selector = f"alias:{target_alias}" if target_alias else target_selector
         return {
             "mode": eff_mode,
             "target": eff_target,
-            "target_selector": target_selector,
+            "target_alias": target_alias,
+            "target_selector": eff_selector,
             "gear": eff_gear,
             "prompt": eff_prompt,
             "file_specs": resolved_specs,
             "pack_name": eff_pack_name,
             "chat_scope": norm_scope,
             "tab_id": norm_tab,
-            "extra_fields": {
-                "sprint_id": norm_manifest["sprint_id"],
-                "is_preseeded_sprint": True,
-                "sprint_manifest": norm_manifest,
-                "seed_sprint_state": seed_state,
-            },
+            "extra_fields": extra_fields,
         }

@@ -153,13 +153,14 @@ class TestWorkCardLauncher(unittest.TestCase):
             )
 
     def test_buildSprintPayload(self) -> None:
-        """Build 4 Neon MED Recon payload with right-window default and opt-out."""
+        """Build 4 Neon MED Recon payload with right-window and warmup defaults."""
         launcher = WorkCardLauncher(
             projects_root=self.root, work_dir=self.work_dir
         )
         card = self.catalog.showCard("WORK-DEMO-1")
         no_tpl = launcher.buildSprintPayload(card)
         self.assertTrue(no_tpl["prompt"].startswith("/neon med\n# WORK-DEMO-1"))
+        self.assertTrue(no_tpl["warmup_turn1"])
 
         tpl = self.root / "config" / "prompts" / "sprint_recon.md"
         tpl.parent.mkdir(parents=True, exist_ok=True)
@@ -176,6 +177,7 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertEqual(payload["tier"], "mechanical")
         self.assertEqual(payload["model"], "4 Neon")
         self.assertTrue(payload["allow_family_switch"])
+        self.assertTrue(payload["warmup_turn1"])
         self.assertEqual(payload["sprint_id"], "WORK-DEMO-1")
         self.assertTrue(payload["start_sprint_discovery"])
         self.assertEqual(payload["window_dock"], "right")
@@ -192,10 +194,13 @@ class TestWorkCardLauncher(unittest.TestCase):
             len(payload["pack_name"]), WorkCardLauncher.MAX_PACK_NAME_CHARS
         )
 
-        same_win = launcher.buildSprintPayload(card, same_window=True)
+        same_win = launcher.buildSprintPayload(
+            card, same_window=True, warmup_turn1=False
+        )
         self.assertEqual(same_win["target"], "new")
         self.assertEqual(same_win["spawn_mode"], "same_window_tab")
         self.assertFalse(same_win["window_hints"]["new_window"])
+        self.assertFalse(same_win["warmup_turn1"])
 
     def test_buildHarnessArgv(self) -> None:
         """Build zero-CWD magent harness run argv with --provider and --verify."""
@@ -228,9 +233,17 @@ class TestWorkCardLauncher(unittest.TestCase):
         res = launcher.launch("WORK-DEMO-1", via="sprint", dry_run=False)
         self.assertTrue(res["ok"])
         self.assertEqual(res["http_status"], 200)
+        self.assertTrue(res["warmup_turn1"])
         self.assertEqual(len(posted), 1)
         self.assertEqual(posted[0][0], "http://127.0.0.1:8766/composer-queue")
         self.assertEqual(posted[0][1]["window_dock"], "right")
+        self.assertTrue(posted[0][1]["warmup_turn1"])
+
+        res_off = launcher.launch(
+            "WORK-DEMO-1", via="sprint", dry_run=False, warmup_turn1=False
+        )
+        self.assertFalse(res_off["warmup_turn1"])
+        self.assertFalse(posted[1][1]["warmup_turn1"])
 
     def test_launch_dryRun(self) -> None:
         """Skip HTTP POST and subprocess execution when dry_run=True."""

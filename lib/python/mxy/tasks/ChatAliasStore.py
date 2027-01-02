@@ -229,7 +229,14 @@ class ChatAliasStore:
             raise ValueError(
                 f"Reserved target {slug!r} cannot be used as a chat alias."
             )
-        if op in ("unalias", "remove", "delete", "remove_alias", "delete_alias"):
+        if op in (
+            "rm",
+            "unalias",
+            "remove",
+            "delete",
+            "remove_alias",
+            "delete_alias",
+        ):
             removed = aliases.pop(slug, None) is not None
             if removed:
                 self.saveAliases(aliases)
@@ -242,6 +249,43 @@ class ChatAliasStore:
             self.saveAliases(aliases)
             return {"alias": slug, "entry": dict(entry), "aliases": aliases}
         raise ValueError(f"Unknown alias action: {action!r}")
+
+    @classmethod
+    def validateAttachTarget(
+        cls,
+        raw_target: Any,
+        valid_targets: Sequence[str] = ("new", "current"),
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Validate [ATTACH] target ('new', 'current', or 'alias:<slug>')."""
+        if raw_target is None:
+            return "new", None
+        if not isinstance(raw_target, str):
+            return (
+                None,
+                "[ATTACH] 'target' must be a string ('new', 'current', or 'alias:<slug>').",
+            )
+        target = raw_target.strip().lower() or "new"
+        if target in valid_targets:
+            return target, None
+        if target.startswith("alias:"):
+            slug = target[6:].strip()
+            if not slug or not cls.ALIAS_SLUG_RE.match(slug) or ".." in slug:
+                return (
+                    None,
+                    f"Invalid [ATTACH] alias target {raw_target!r}; "
+                    "expected 'alias:<slug>' matching [a-z][a-z0-9_.-]{0,63}.",
+                )
+            if slug in cls.RESERVED_TARGETS:
+                return (
+                    None,
+                    f"Reserved target {slug!r} cannot be used in [ATTACH] 'alias:<slug>'.",
+                )
+            return f"alias:{slug}", None
+        return (
+            None,
+            f"Invalid [ATTACH] target {target!r}; "
+            "expected 'new', 'current', or 'alias:<slug>'.",
+        )
 
     def resolveTargetAlias(
         self,
@@ -260,7 +304,11 @@ class ChatAliasStore:
             return cand, chat_scope, tab_id, None
         entry = self.loadAliases().get(cand)
         if entry is None:
-            raise ValueError(f"Unknown chat alias or composer target {raw_t!r}.")
+            raise ValueError(
+                f"Unknown chat alias or composer target {raw_t!r}. "
+                f"Bind it with 'chatx_ctl.py alias set {cand} <chat_id>' "
+                "or POST /composer-queue action='alias'."
+            )
         eff_scope = chat_scope or entry.get("chat_scope")
         eff_tab = tab_id if tab_id is not None else entry.get("tab_id")
         return "current", eff_scope, eff_tab, cand
