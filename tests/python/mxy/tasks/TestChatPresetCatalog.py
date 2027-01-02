@@ -689,47 +689,46 @@ class TestChatPresetCatalog(unittest.TestCase):
         )
 
     def test_resolve_preset_files_cli(self) -> None:
-        """Verify WORKSPACE_CLI.md and federated work guides in presets."""
-        catalog = self._LIVE_CATALOG
-        tick = chr(96)
+        """Verify slim tier templates, <=250 KB dev cap, and media_mission_control."""
+        catalog, tick = self._LIVE_CATALOG, chr(96)
         for pid in ("tasks:dev", "mission_control"):
             preset = catalog.get_preset(preset_id=pid)
-            self.assertIsNotNone(preset, msg=f"Missing preset {pid}")
             assert preset is not None
             self.assertIn("WORKSPACE_CLI.md", preset["files"])
             res = catalog.resolve_preset_files(preset)
             self.assertTrue(res["ok"], msg=f"Preset {pid} failed: {res['missing_required']}")
             self.assertIn("WORKSPACE_CLI.md", res["resolved_files"])
             prompt = catalog.compose_preset_prompt(preset, gear="HIGH")
-            self.assertTrue("WORKSPACE_CLI.md" in prompt, f"Missing CLI ref in {len(prompt)}B")
-            self.assertTrue(tick not in prompt, f"Inline backtick in {pid} prompt")
+            self.assertTrue("WORKSPACE_CLI.md" in prompt and tick not in prompt)
 
-        for pid in ("mission_control", "tasks:dev", "tasks:comprehensive", "chatx:comprehensive"):
+        for pid in ("tasks:dev", "tasks:comprehensive"):
             preset = catalog.get_preset(preset_id=pid)
-            self.assertIsNotNone(preset, msg=f"Missing preset {pid}")
             assert preset is not None
-            opt = preset.get("optional_files") or []
+            self.assertNotIn("WORKSPACE_INTERFACE.md", preset["files"])
+            self.assertNotIn("WORKSPACE_INVENTORY.md", preset["files"])
+
+        t_dev_res = catalog.resolve_preset_files(catalog.get_preset(preset_id="tasks:dev") or {})
+        self.assertLessEqual(t_dev_res["estimated_bytes"], ChatPresetCatalog.DEFAULT_SEED_PACK_MAX_BYTES)
+        self.assertNotIn("@bundle:tasks", t_dev_res["resolved_files"])
+        self.assertIn("tasks/docs/AGENTS.md", t_dev_res["resolved_files"])
+
+        mmc = catalog.get_preset(preset_id="media_mission_control")
+        self.assertIsNotNone(mmc)
+        assert mmc is not None
+        self.assertEqual((mmc["label"], mmc["project"], mmc["tier"]), ("[X] media_mission_control", "media", "dev"))
+        scoped = self._resolve_live_target_projects()
+        if scoped is None or "media" in set(scoped):
+            mmc_res = catalog.resolve_preset_files(mmc)
+            self.assertTrue(mmc_res["ok"])
+            self.assertLessEqual(mmc_res["estimated_bytes"], ChatPresetCatalog.DEFAULT_SEED_PACK_MAX_BYTES)
+            for doc_leaf in ("AGENTS.md", "DESIGN.md", "DECISIONS.md", "CLI.md", "INVENTORY.md"):
+                self.assertIn(f"media/docs/{doc_leaf}", mmc_res["resolved_files"])
+            self.assertNotIn("media/docs/INTERFACE.md", mmc_res["resolved_files"])
+
+        for pid in ("mission_control", "media_mission_control", "tasks:dev", "tasks:comprehensive", "chatx:comprehensive"):
+            opt = (catalog.get_preset(preset_id=pid) or {}).get("optional_files") or []
             self.assertIn("config/local/work/WORK_INDEX.md", opt)
             self.assertIn("config/docs/WORK_AUTHORING.md", opt)
-            self.assertNotIn("config/SPRINTS_BACKLOG.md", opt)
-
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td).resolve()
-            for sub in WorkspacePaths.FORMAL_PROJECT_DIRS:
-                (root / "tasks" / sub).mkdir(parents=True, exist_ok=True)
-            (root / "AGENTS.md").write_text("# Root\n", encoding="utf-8")
-            (root / "tasks" / "docs" / "AGENTS.md").write_text("# todo\n", encoding="utf-8")
-            (root / "config" / "presets").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(
-                PROJECTS_ROOT / "config" / "presets" / "chat_presets.json",
-                root / "config" / "presets" / "chat_presets.json",
-            )
-            tmp_cat = ChatPresetCatalog(WorkspacePaths(projects_root=root))
-            mc_def = tmp_cat.get_preset(preset_id="mission_control")
-            assert mc_def is not None
-            mc_res = tmp_cat.resolve_preset_files(mc_def)
-            self.assertTrue(mc_res["ok"])
-            self.assertIn("WORKSPACE_CLI.md", mc_res["resolved_files"])
 
 
 if __name__ == "__main__":

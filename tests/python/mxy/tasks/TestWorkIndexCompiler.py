@@ -243,7 +243,6 @@ class TestWorkIndexCompiler(unittest.TestCase):
             [{"id": "GEN-1", "overlap": ["workspace-general"]}],
         )
 
-        # Greedy fallback: project-first blocks general; general-first blocks all.
         proj_first = [
             {"id": "P-HIGH", "weight": 100, "lock_scopes": ["tasks"]},
             {"id": "GEN-LOW", "weight": 70, "lock_scopes": ["workspace-general"]},
@@ -270,6 +269,106 @@ class TestWorkIndexCompiler(unittest.TestCase):
         ]
         res = WorkIndexCompiler.solveWave(cards, slots=4)
         self.assertEqual([c["id"] for c in res["selected"]], ["A-1"])
+
+    def test_solveWave_projects(self) -> None:
+        """Prioritize matching include_projects first and backfill remaining slots."""
+        cards = [
+            {
+                "id": "TASKS-P0",
+                "weight": 100,
+                "target_projects": ["tasks"],
+                "lock_scopes": ["tasks"],
+                "readiness": "ready",
+            },
+            {
+                "id": "CORE-P0",
+                "weight": 100,
+                "target_projects": ["core"],
+                "lock_scopes": ["audio", "chatx", "core"],
+                "readiness": "ready",
+            },
+            {
+                "id": "SWEEP-FOOD",
+                "weight": 20,
+                "target_projects": ["food"],
+                "lock_scopes": ["food"],
+                "readiness": "ready",
+            },
+            {
+                "id": "SWEEP-AUDIO",
+                "weight": 20,
+                "target_projects": ["audio"],
+                "lock_scopes": ["audio"],
+                "readiness": "ready",
+            },
+            {
+                "id": "QS-P1",
+                "weight": 70,
+                "target_projects": ["qs"],
+                "lock_scopes": ["qs"],
+                "readiness": "ready",
+            },
+        ]
+        res = WorkIndexCompiler.solveWave(
+            cards, slots=4, include_projects=["metafood", "audiox"]
+        )
+        self.assertEqual(
+            [c["id"] for c in res["selected"]],
+            ["SWEEP-AUDIO", "SWEEP-FOOD", "TASKS-P0", "QS-P1"],
+        )
+        self.assertEqual(res["total_weight"], 210)
+        skipped_ids = {c["id"] for c in res["skipped_lock_conflicts"]}
+        self.assertIn("CORE-P0", skipped_ids)
+
+    def test_solveWave_exclusions(self) -> None:
+        """Filter out exclude_projects before solving prioritized and backfill waves."""
+        cards = [
+            {
+                "id": "TASKS-1",
+                "weight": 100,
+                "target_projects": ["tasks"],
+                "lock_scopes": ["tasks"],
+                "readiness": "ready",
+            },
+            {
+                "id": "QS-1",
+                "weight": 70,
+                "target_projects": ["qs"],
+                "lock_scopes": ["qs"],
+                "readiness": "ready",
+            },
+            {
+                "id": "MAIL-1",
+                "weight": 40,
+                "target_projects": ["mail"],
+                "lock_scopes": ["mail"],
+                "readiness": "ready",
+            },
+        ]
+        res = WorkIndexCompiler.solveWave(
+            cards,
+            slots=3,
+            include_projects=["mail"],
+            exclude_projects=["todo"],
+        )
+        self.assertEqual([c["id"] for c in res["selected"]], ["MAIL-1", "QS-1"])
+        self.assertEqual(res["ready_candidates"], 2)
+
+    def test_selectNextWave_filters(self) -> None:
+        """Propagate include_projects and exclude_projects through selectNextWave."""
+        self._writeCard("W-TASKS", priority="P0", target_projects=["tasks"])
+        self._writeCard("W-QS", priority="P1", target_projects=["qs"])
+        self._writeCard("SWEEP-HAYS", priority="P3", target_projects=["hays"])
+        self._writeCard("SWEEP-NODE", priority="P3", target_projects=["node"])
+        res = self.compiler.selectNextWave(
+            slots=3,
+            include_projects=["hays75"],
+            exclude_projects=["tasks"],
+        )
+        self.assertEqual(
+            [c["id"] for c in res["selected"]],
+            ["SWEEP-HAYS", "W-QS", "SWEEP-NODE"],
+        )
 
     def test_compileIndex(self) -> None:
         """Write zero-backtick WORK_INDEX.md with wave summary and blockers."""

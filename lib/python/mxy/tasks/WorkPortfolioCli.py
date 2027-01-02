@@ -156,9 +156,23 @@ class WorkPortfolioCli:
             help="Maximum number of lock-disjoint cards to select (default 4).",
         )
         p_next.add_argument(
-            "--work-dir",
-            default=None,
-            help="Explicit work directory override.",
+            "--work-dir", default=None, help="Explicit work directory override."
+        )
+        p_next.add_argument(
+            "--projects",
+            "--project",
+            dest="projects",
+            action="append",
+            default=[],
+            help="Prioritize ready cards for project(s), then backfill slots.",
+        )
+        p_next.add_argument(
+            "--exclude-projects",
+            "--exclude-project",
+            dest="exclude_projects",
+            action="append",
+            default=[],
+            help="Project slug(s) to exclude (repeatable or comma-separated).",
         )
         p_next.add_argument(
             "--exclude",
@@ -247,75 +261,44 @@ class WorkPortfolioCli:
         )
         p_add.add_argument("work_id", help="Work card identifier to create.")
         p_add.add_argument(
-            "title",
-            nargs="?",
-            default=None,
-            help="Concise work card title (or pass --title).",
+            "title", nargs="?", default=None, help="Concise work card title."
         )
         p_add.add_argument(
-            "--title",
-            dest="title_opt",
-            default=None,
-            help="Explicit work card title override.",
+            "--title", dest="title_opt", default=None, help="Title override."
         )
         p_add.add_argument(
-            "--project",
-            "--projects",
-            dest="projects",
-            action="append",
-            default=[],
-            help="Target project slug(s) (repeatable or comma-separated).",
+            "--project", "--projects", dest="projects", action="append",
+            default=[], help="Target project slug(s) (repeatable or CSV).",
         )
         p_add.add_argument(
-            "--priority",
-            default="P2",
-            help="Priority label P0..P4 (default P2).",
+            "--priority", default="P2", help="Priority label P0..P4 (default P2)."
         )
         p_add.add_argument(
-            "--modality",
-            default="sprint",
-            help="Execution modality (default sprint).",
+            "--modality", default="sprint", help="Execution modality."
         )
         p_add.add_argument(
-            "--status",
-            default="ready",
-            help="Initial card status (default ready).",
+            "--status", default="ready", help="Initial card status."
         )
         p_add.add_argument(
-            "--after",
-            action="append",
-            default=[],
-            help="Prerequisite work ID(s) (repeatable or comma-separated).",
+            "--after", action="append", default=[], help="Prerequisite work ID(s)."
         )
         p_add.add_argument(
-            "--goal",
-            default="",
-            help="Optional one-line Goal bullet for default card body.",
+            "--goal", default="", help="Optional one-line Goal bullet."
         )
         p_add.add_argument(
-            "--body",
-            default="",
-            help="Optional explicit Markdown body text.",
+            "--body", default="", help="Optional explicit Markdown body text."
         )
         p_add.add_argument(
-            "--overwrite",
-            action="store_true",
-            help="Replace an existing active card with the same ID.",
+            "--overwrite", action="store_true", help="Overwrite existing card."
         )
         p_add.add_argument(
-            "--no-index",
-            action="store_true",
-            help="Skip recompiling WORK_INDEX.md after writing the card.",
+            "--no-index", action="store_true", help="Skip WORK_INDEX.md build."
         )
         p_add.add_argument(
-            "--work-dir",
-            default=None,
-            help="Explicit work directory override.",
+            "--work-dir", default=None, help="Explicit work directory override."
         )
         p_add.add_argument(
-            "--json",
-            action="store_true",
-            help="Emit machine-readable JSON output.",
+            "--json", action="store_true", help="Emit JSON output."
         )
 
     @classmethod
@@ -590,10 +573,16 @@ class WorkPortfolioCli:
             environ=self._environ,
         )
         excludes = self._parseExcludeIds(args.exclude)
+        incl_projs = self._parseExcludeIds(getattr(args, "projects", ()))
+        excl_projs = self._parseExcludeIds(
+            getattr(args, "exclude_projects", ())
+        )
         res = compiler.selectNextWave(
             slots=int(args.slots),
             work_dir=args.work_dir,
             exclude_ids=excludes,
+            include_projects=incl_projs,
+            exclude_projects=excl_projs,
         )
         if args.json:
             print(json.dumps(res, indent=2), file=out)

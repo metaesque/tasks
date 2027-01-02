@@ -153,16 +153,16 @@ class TestWorkCardLauncher(unittest.TestCase):
             )
 
     def test_buildSprintPayload(self) -> None:
-        """Build 4 Neon MED Recon payload with right-window and warmup defaults."""
+        """Build 4 Carbon MED Recon payload with warmup_turn1=False default."""
         launcher = WorkCardLauncher(
             projects_root=self.root, work_dir=self.work_dir
         )
         card = self.catalog.showCard("WORK-DEMO-1")
         no_tpl = launcher.buildSprintPayload(card)
         self.assertTrue(
-            no_tpl["prompt"].startswith("/neon med\n# Sprint WORK-DEMO-1:")
+            no_tpl["prompt"].startswith("/carbon med\n# Sprint WORK-DEMO-1:")
         )
-        self.assertTrue(no_tpl["warmup_turn1"])
+        self.assertFalse(no_tpl["warmup_turn1"])
 
         tpl = self.root / "config" / "prompts" / "sprint_recon.md"
         tpl.parent.mkdir(parents=True, exist_ok=True)
@@ -177,17 +177,21 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertEqual(payload["spawn_mode"], "right_docked_window")
         self.assertEqual(payload["gear"], "MED")
         self.assertEqual(payload["tier"], "mechanical")
-        self.assertEqual(payload["model"], "4 Neon")
+        self.assertEqual(payload["model"], "4 Carbon")
         self.assertTrue(payload["allow_family_switch"])
-        self.assertTrue(payload["warmup_turn1"])
+        self.assertFalse(payload["warmup_turn1"])
         self.assertEqual(payload["sprint_id"], "WORK-DEMO-1")
         self.assertTrue(payload["start_sprint_discovery"])
         self.assertEqual(payload["window_dock"], "right")
         self.assertTrue(payload["window_hints"]["new_window"])
-        seed = payload["seed_discovery_state"]["seedManifest"]
+        disc = payload["seed_discovery_state"]
+        self.assertEqual(disc["gear"], "MED")
+        self.assertEqual(disc["model"], "4 Carbon")
+        seed = disc["seedManifest"]
+        self.assertEqual(seed["gear"], "MED")
         self.assertEqual(seed["tier"], "mechanical")
-        self.assertEqual(seed["model"], "4 Neon")
-        self.assertTrue(payload["prompt"].startswith("/neon med\n"))
+        self.assertEqual(seed["model"], "4 Carbon")
+        self.assertTrue(payload["prompt"].startswith("/carbon med\n"))
         self.assertNotIn("[MED]", payload["prompt"].splitlines()[:3])
         self.assertTrue("RECON TEMPLATE" in payload["prompt"])
         self.assertTrue(
@@ -198,12 +202,12 @@ class TestWorkCardLauncher(unittest.TestCase):
         )
 
         same_win = launcher.buildSprintPayload(
-            card, same_window=True, warmup_turn1=False
+            card, same_window=True, warmup_turn1=True
         )
         self.assertEqual(same_win["target"], "new")
         self.assertEqual(same_win["spawn_mode"], "same_window_tab")
         self.assertFalse(same_win["window_hints"]["new_window"])
-        self.assertFalse(same_win["warmup_turn1"])
+        self.assertTrue(same_win["warmup_turn1"])
 
     def test_buildSprintPayload_dedup(self) -> None:
         """Suppress stacked /model, [GEAR], and bare # <ID> headers in Recon."""
@@ -220,9 +224,10 @@ class TestWorkCardLauncher(unittest.TestCase):
             self.catalog.showCard("WORK-DEMO-1")
         )
         lines = payload["prompt"].splitlines()
-        self.assertEqual(lines[0], "/neon med")
+        self.assertEqual(lines[0], "/carbon med")
         self.assertEqual(lines[1], "# Sprint WORK-DEMO-1: Direct Launch Smoke")
-        self.assertEqual(payload["prompt"].count("/neon med"), 1)
+        self.assertEqual(payload["prompt"].count("/carbon med"), 1)
+        self.assertNotIn("/neon med", lines)
         self.assertNotIn("[MED]", lines[:4])
         self.assertNotIn("# WORK-DEMO-1", lines)
 
@@ -240,7 +245,7 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertTrue("--add-dir" in argv)
 
     def test_launch_sprint(self) -> None:
-        """POST MVIP sprint payload to 127.0.0.1:8766/composer-queue."""
+        """POST MVIP sprint payload with warmup_turn1=False default."""
         posted: List[Tuple[str, Mapping[str, Any]]] = []
 
         def fakePost(
@@ -257,17 +262,19 @@ class TestWorkCardLauncher(unittest.TestCase):
         res = launcher.launch("WORK-DEMO-1", via="sprint", dry_run=False)
         self.assertTrue(res["ok"])
         self.assertEqual(res["http_status"], 200)
-        self.assertTrue(res["warmup_turn1"])
+        self.assertEqual(res["model"], "4 Carbon")
+        self.assertFalse(res["warmup_turn1"])
         self.assertEqual(len(posted), 1)
         self.assertEqual(posted[0][0], "http://127.0.0.1:8766/composer-queue")
         self.assertEqual(posted[0][1]["window_dock"], "right")
-        self.assertTrue(posted[0][1]["warmup_turn1"])
+        self.assertEqual(posted[0][1]["model"], "4 Carbon")
+        self.assertFalse(posted[0][1]["warmup_turn1"])
 
-        res_off = launcher.launch(
-            "WORK-DEMO-1", via="sprint", dry_run=False, warmup_turn1=False
+        res_on = launcher.launch(
+            "WORK-DEMO-1", via="sprint", dry_run=False, warmup_turn1=True
         )
-        self.assertFalse(res_off["warmup_turn1"])
-        self.assertFalse(posted[1][1]["warmup_turn1"])
+        self.assertTrue(res_on["warmup_turn1"])
+        self.assertTrue(posted[1][1]["warmup_turn1"])
 
     def test_launch_dryRun(self) -> None:
         """Skip HTTP POST and subprocess execution when dry_run=True."""
@@ -385,7 +392,7 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertTrue("exit    : 0" in farm_txt)
 
     def test_flow_composerEnqueue(self) -> None:
-        """Validate X-Chatx-Client, target=window claim, and 4 Neon MED routing."""
+        """Validate X-Chatx-Client, target=window claim, and 4 Carbon MED Recon."""
         import io
         from unittest import mock
         from mxy.tasks.BridgeComposerQueueService import (
@@ -446,8 +453,9 @@ class TestWorkCardLauncher(unittest.TestCase):
         self.assertEqual(item["target_selector"], "new_window")
         self.assertEqual(item["spawn_mode"], "right_docked_window")
         self.assertEqual(item["tier"], "mechanical")
-        self.assertEqual(item["model"], "4 Neon")
+        self.assertEqual(item["model"], "4 Carbon")
         self.assertTrue(item["allow_family_switch"])
+        self.assertFalse(item.get("warmup_turn1", False))
         self.assertTrue(item["start_sprint_discovery"])
         self.assertEqual(item["sprint_id"], "WORK-DEMO-1")
         self.assertEqual(

@@ -12,6 +12,7 @@ if _COMMON_LIB_PYTHON.is_dir() and str(_COMMON_LIB_PYTHON) not in sys.path:
     sys.path.insert(0, str(_COMMON_LIB_PYTHON))
 
 from mxy.core.workspace.PromptLoader import PromptLoader  # noqa: E402
+from mxy.tasks.PresetPackCapper import PresetPackCapper  # noqa: E402
 from mxy.tasks.ProjectBundler import ProjectBundler  # noqa: E402
 from mxy.tasks.SprintAuditSeedBuilder import SprintAuditSeedBuilder  # noqa: E402
 from mxy.tasks.WorkspacePaths import WorkspacePaths  # noqa: E402
@@ -48,15 +49,13 @@ class ChatPresetCatalog(
     )
     CORE_VER_RE = re.compile(r"_v(\d+)\.(?:md|json)$", re.IGNORECASE)
     RECON_SEED_PACK_MAX_BYTES = 122880
+    DEFAULT_SEED_PACK_MAX_BYTES = PresetPackCapper.DEFAULT_PACK_MAX_BYTES
     INTERFACE_DOC_RE = re.compile(r"^([A-Za-z0-9_.-]+)/docs/INTERFACE\.md$")
 
     @staticmethod
     def _is_recon_or_baseline_preset(preset: Mapping[str, Any]) -> bool:
         """Return True when preset targets a baseline or Recon seed pack."""
-        tier = str(preset.get("tier") or "").strip().lower()
-        pid = str(preset.get("id") or "").strip().lower()
-        pack_name = str(preset.get("pack_name") or "").strip().lower()
-        return tier == "baseline" or "recon" in pid or "recon" in pack_name
+        return PresetPackCapper.isBaselineOrRecon(preset)
 
     def __init__(
         self, paths: WorkspacePaths, config_path: Optional[Path] = None
@@ -254,43 +253,6 @@ class ChatPresetCatalog(
         det_v = int(m_v.group(1)) if m_v and "addendum" not in target_p.name.lower() else None
         return self.paths.format_rel(target_p), target_p.stat().st_size, det_v
 
-    def _demote_overflow_inventories(
-        self,
-        cand_items: List[str],
-        cand_sub: List[str],
-        sizes: Dict[str, int],
-        eff_prof: Optional[str],
-        max_bytes: int,
-    ) -> List[str]:
-        """Downgrade or drop secondary INVENTORY.md routers when over max_bytes."""
-        if sum(sizes.get(t, 0) for t in cand_items) <= max_bytes:
-            return cand_items
-        inv_tokens = [t for t in cand_items if t.endswith("/docs/INVENTORY.md")]
-        ordered = sorted(
-            inv_tokens,
-            key=lambda t: (
-                0 if t == "core/docs/INVENTORY.md" else 1,
-                sizes.get(t, 0),
-            ),
-        )
-        for inv_tok in ordered:
-            if sum(sizes.get(t, 0) for t in cand_items) <= max_bytes:
-                break
-            proj_p = inv_tok[: -len("/docs/INVENTORY.md")]
-            ag_tok, ag_sz, _ = self._resolve_single_token(
-                f"{proj_p}/docs/AGENTS.md", eff_prof
-            )
-            if ag_tok and 0 < ag_sz < sizes.get(inv_tok, 0) and ag_tok not in cand_items:
-                cand_items[cand_items.index(inv_tok)] = ag_tok
-                sizes[ag_tok] = ag_sz
-                if inv_tok not in cand_sub:
-                    cand_sub.append(inv_tok)
-            elif len([t for t in cand_items if t.endswith("/docs/INVENTORY.md")]) > 1:
-                cand_items = [t for t in cand_items if t != inv_tok]
-                if inv_tok not in cand_sub:
-                    cand_sub.append(inv_tok)
-        return cand_items
-
     def cap_recon_seed_files(
         self,
         resolved_files: Sequence[str],
@@ -298,79 +260,16 @@ class ChatPresetCatalog(
         max_bytes: int = RECON_SEED_PACK_MAX_BYTES,
         exclude_files: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
-        """Cap Recon or baseline seed files at max_bytes via router indexes."""
-        eff_prof = self.DEFAULT_PROFILE if profile is None else (str(profile).strip().lower() or None)
-        excl_set = {str(x).strip() for x in (exclude_files or ()) if str(x).strip()}
-        items: List[str] = []
-        sizes: Dict[str, int] = {}
-        for raw_f in resolved_files:
-            r_tok, b_sz, _ = self._resolve_single_token(raw_f, eff_prof)
-            tok = r_tok or str(raw_f).strip()
-            if tok and tok not in sizes and tok not in excl_set:
-                items.append(tok)
-                sizes[tok] = b_sz
-        orig_total = sum(sizes[t] for t in items)
-        if orig_total <= max_bytes:
-            return {"resolved_files": items, "estimated_bytes": orig_total, "substituted_interfaces": []}
-
-        cand_items, cand_sub = list(items), []
-        if any(self.INTERFACE_DOC_RE.match(t) for t in items):
-            ws_tok, ws_sz, _ = (
-                (None, 0, None)
-                if "WORKSPACE_INTERFACE.md" in excl_set
-                else self._resolve_single_token("WORKSPACE_INTERFACE.md", eff_prof)
-            )
-            cand_items = []
-            inserted_ws = ws_tok in sizes if ws_tok else True
-            for tok in items:
-                m_if = self.INTERFACE_DOC_RE.match(tok)
-                if not m_if:
-                    cand_items.append(tok)
-                    continue
-                cand_sub.append(tok)
-                if ws_tok and not inserted_ws:
-                    cand_items.append(ws_tok)
-                    sizes[ws_tok] = ws_sz
-                    inserted_ws = True
-                inv_tok, inv_sz, _ = self._resolve_single_token(f"{m_if.group(1)}/docs/INVENTORY.md", eff_prof)
-                if inv_tok and inv_tok not in cand_items and inv_tok not in items:
-                    cand_items.append(inv_tok)
-                    sizes[inv_tok] = inv_sz
-            for drop_tok in ("WORKSPACE_INVENTORY.md", "WORKSPACE_INTERFACE.md"):
-                if sum(sizes.get(t, 0) for t in cand_items) > max_bytes and drop_tok in cand_items and any(
-                    t.endswith("/docs/INVENTORY.md") for t in cand_items
-                ):
-                    cand_items = [t for t in cand_items if t != drop_tok]
-                    if drop_tok not in cand_sub:
-                        cand_sub.append(drop_tok)
-
-        demote_suffixes = (
-            "/docs/DECISIONS.md",
-            "/docs/DESIGN.md",
-            "/docs/IMPLEMENTATION.md",
-            "/docs/ROADMAP.md",
-            "/docs/INVENTORY.md",
+        """Cap Recon or baseline seed files at max_bytes via PresetPackCapper."""
+        capper = PresetPackCapper(
+            lambda tok, prof: self._resolve_single_token(tok, prof)
         )
-        for suffix in demote_suffixes:
-            for d_tok in sorted((t for t in cand_items if t.endswith(suffix)), key=lambda t: sizes.get(t, 0), reverse=True):
-                if sum(sizes.get(t, 0) for t in cand_items) <= max_bytes:
-                    break
-                proj_p = d_tok[: -len(suffix)]
-                has_fallback = f"{proj_p}/docs/AGENTS.md" in cand_items or (
-                    suffix != "/docs/INVENTORY.md" and f"{proj_p}/docs/INVENTORY.md" in cand_items
-                )
-                if has_fallback:
-                    cand_items = [t for t in cand_items if t != d_tok]
-                    if d_tok not in cand_sub:
-                        cand_sub.append(d_tok)
-
-        cand_items = self._demote_overflow_inventories(
-            cand_items, cand_sub, sizes, eff_prof, max_bytes
+        return capper.capReconFiles(
+            resolved_files,
+            profile=profile,
+            max_bytes=max_bytes,
+            exclude_files=exclude_files,
         )
-        cand_total = sum(sizes.get(t, 0) for t in cand_items)
-        if cand_total >= orig_total:
-            return {"resolved_files": items, "estimated_bytes": orig_total, "substituted_interfaces": []}
-        return {"resolved_files": cand_items, "estimated_bytes": cand_total, "substituted_interfaces": cand_sub}
 
     def _stage_version_preflight(self, project: str) -> Optional[Tuple[str, int]]:
         """Stage live ProjectVersionManager preflight report into packs_dir."""
@@ -440,7 +339,7 @@ class ChatPresetCatalog(
                 eff_prof = None
 
         excl_set = {str(x).strip() for x in (preset.get("exclude_files") or ()) if str(x).strip()}
-        resolved, missing_required, skipped_optional = [], [], []
+        resolved, req_resolved, missing_required, skipped_optional = [], [], [], []
         total_bytes = 0
         core_vers: List[int] = []
 
@@ -462,6 +361,7 @@ class ChatPresetCatalog(
             if matched_tok is not None:
                 if matched_tok not in resolved:
                     resolved.append(matched_tok)
+                    req_resolved.append(matched_tok)
                     total_bytes += matched_bytes
             else:
                 missing_required.append(str(spec_group))
@@ -488,25 +388,29 @@ class ChatPresetCatalog(
             else:
                 skipped_optional.append(str(opt_group))
 
-        total_bytes, dyn_prompt = self._apply_dynamic_preset_staging(
-            preset, resolved, total_bytes, stage_dynamic
-        )
+        total_bytes, dyn_prompt = self._apply_dynamic_preset_staging(preset, resolved, total_bytes, stage_dynamic)
+        capper = PresetPackCapper(lambda tok, prof: self._resolve_single_token(tok, prof))
+        if capper.isCappedPreset(preset):
+            pack_cap = capper.capPackFiles(
+                preset, resolved, profile=eff_prof, max_bytes=self.DEFAULT_SEED_PACK_MAX_BYTES,
+                exclude_files=sorted(excl_set), required_files=req_resolved,
+            )
+            resolved, total_bytes = pack_cap["resolved_files"], pack_cap["estimated_bytes"]
+            for demoted in pack_cap["demoted_files"]:
+                if demoted not in skipped_optional:
+                    skipped_optional.append(demoted)
         if self._is_recon_or_baseline_preset(preset) and total_bytes > self.RECON_SEED_PACK_MAX_BYTES:
-            capped = self.cap_recon_seed_files(resolved, profile=eff_prof, exclude_files=sorted(excl_set))
+            capped = capper.capReconFiles(resolved, profile=eff_prof, exclude_files=sorted(excl_set))
             resolved, total_bytes = capped["resolved_files"], capped["estimated_bytes"]
             for demoted in capped["substituted_interfaces"]:
                 if demoted not in skipped_optional:
                     skipped_optional.append(demoted)
 
         return {
-            "ok": len(missing_required) == 0 and len(resolved) > 0,
-            "profile": eff_prof,
-            "resolved_files": resolved,
-            "missing_required": missing_required,
-            "skipped_optional": skipped_optional,
-            "estimated_bytes": total_bytes,
-            "estimated_tokens": int(math.ceil(total_bytes / 3.7)),
-            "dynamic_base_prompt": dyn_prompt,
+            "ok": len(missing_required) == 0 and len(resolved) > 0, "profile": eff_prof,
+            "resolved_files": resolved, "missing_required": missing_required,
+            "skipped_optional": skipped_optional, "estimated_bytes": total_bytes,
+            "estimated_tokens": int(math.ceil(total_bytes / 3.7)), "dynamic_base_prompt": dyn_prompt,
         }
 
     def compose_preset_prompt(

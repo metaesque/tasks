@@ -35,8 +35,8 @@ class WorkCardLauncher:
     )
     RECON_TEMPLATE_REL: str = "config/prompts/sprint_recon.md"
     RECON_TIER: str = "mechanical"
-    RECON_MODEL: str = "4 Neon"
-    RECON_HOME_ROW: str = "/neon med"
+    RECON_MODEL: str = "4 Carbon"
+    RECON_HOME_ROW: str = "/carbon med"
     SPAWN_RIGHT_WINDOW: str = "right_docked_window"
     SPAWN_SAME_WINDOW: str = "same_window_tab"
 
@@ -175,7 +175,7 @@ class WorkCardLauncher:
         return "{{TASK_DESCRIPTION}}"
 
     def _buildReconPrompt(self, card: Mapping[str, Any]) -> str:
-        """Render deduplicated /neon med Turn-1 Recon prompt from template."""
+        """Render deduplicated /carbon med Turn-1 Recon prompt from template."""
         task_desc = self._buildTaskDesc(card)
         body = self._loadReconTemplate().replace(
             "{{TASK_DESCRIPTION}}", task_desc
@@ -251,9 +251,9 @@ class WorkCardLauncher:
         max_bytes: int = MAX_MVIP_BYTES,
         *,
         same_window: bool = False,
-        warmup_turn1: bool = True,
+        warmup_turn1: bool = False,
     ) -> Dict[str, Any]:
-        """Build /composer-queue enqueue payload with 4 Neon MED Recon seed."""
+        """Build /composer-queue enqueue payload with 4 Carbon MED Recon seed."""
         # TODO(mxy): shim-sunset — drop legacy window_dock once external callers read target/spawn_mode [when: CLI-HIERARCHY]
         work_id = str(card.get("id") or "WORK").strip()
         title = str(card.get("title") or work_id)
@@ -351,7 +351,7 @@ class WorkCardLauncher:
         dry_run: bool,
         *,
         same_window: bool = False,
-        warmup_turn1: bool = True,
+        warmup_turn1: bool = False,
     ) -> Dict[str, Any]:
         """Preview or POST sprint payload to /composer-queue."""
         endpoint = bridge_url.rstrip("/") + self.COMPOSER_QUEUE_ROUTE
@@ -427,7 +427,7 @@ class WorkCardLauncher:
         *,
         dry_run: bool = False,
         same_window: bool = False,
-        warmup_turn1: bool = True,
+        warmup_turn1: bool = False,
         bridge_url: str = DEFAULT_BRIDGE_URL,
         work_dir: Optional[Path | str] = None,
     ) -> Dict[str, Any]:

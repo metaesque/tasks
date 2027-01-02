@@ -599,14 +599,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveTargetAlias(self, target: str, chat_scope: Optional[str], tab_id: Optional[Any], valid_targets: Sequence[str] = ('current', 'new')) -> Tuple[str, Optional[str], Optional[Any], Optional[str]] - Resolve symbolic target=<alias> into (target, scope, tab_id, slug).
   - matchSwitchSelector(self, raw_selector: str, tabs: Sequence[Mapping[str, Any]]) -> Optional[Tuple[Optional[Any], Optional[str], str]] - Match an alias selector against open tabs or return None if unaliased.
 
-### tasks/lib/python/mxy/tasks/ChatPresetCatalog.py (744 lines, 36,724 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestChatPresetCatalog.py))
+### tasks/lib/python/mxy/tasks/ChatPresetCatalog.py (648 lines, 32,377 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestChatPresetCatalog.py))
 
 - Summary: Declarative 3-tier Quick-Seed catalog, optional-file guard, and prompt hydrator.
-- WMC Imports: mxy.core.workspace.PromptLoader (PromptLoader), mxy.tasks.ProjectBundler (ProjectBundler), mxy.tasks.SprintAuditSeedBuilder (SprintAuditSeedBuilder), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.core (workspace)
+- WMC Imports: mxy.core.workspace.PromptLoader (PromptLoader), mxy.tasks.PresetPackCapper (PresetPackCapper), mxy.tasks.ProjectBundler (ProjectBundler), mxy.tasks.SprintAuditSeedBuilder (SprintAuditSeedBuilder), mxy.tasks.WorkspacePaths (WorkspacePaths), mxy.core (workspace)
 - Class ChatPresetCatalog - Resolves Quick-Seed project tiers, version preflights, and workflows.
   - __init__(self, paths: WorkspacePaths, config_path: Optional[Path] = None) -> None - Bind WorkspacePaths, ProjectBundler, PromptLoader, and config path.
   - load_config(self) -> Dict[str, Any] - Load config/presets/chat_presets.json and merge built-in tiers/workflows.
-  - cap_recon_seed_files(self, resolved_files: Sequence[str], profile: Optional[str] = None, max_bytes: int = RECON_SEED_PACK_MAX_BYTES, exclude_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Cap Recon or baseline seed files at max_bytes via router indexes.
+  - cap_recon_seed_files(self, resolved_files: Sequence[str], profile: Optional[str] = None, max_bytes: int = RECON_SEED_PACK_MAX_BYTES, exclude_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Cap Recon or baseline seed files at max_bytes via PresetPackCapper.
   - resolve_preset_files(self, preset: Mapping[str, Any], profile: Optional[str] = None, stage_dynamic: bool = False) -> Dict[str, Any] - Resolve required, optional, and dynamic version/audit bundle files.
   - compose_preset_prompt(self, preset: Mapping[str, Any], gear: Optional[str] = None, include_audit_suffix: bool = True, steering_note: str = '') -> str - Hydrate a preset prompt with optional audit suffix and steering.
   - get_preset(self, preset_id: Optional[str] = None, project: Optional[str] = None, tier: Optional[str] = None) -> Optional[Dict[str, Any]] - Look up a single preset definition by preset_id or (project, tier).
@@ -1429,6 +1429,17 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - format_markdown(cls, semver_advisory: Optional[Mapping[str, Any]] = None, symbol_warnings: Sequence[Mapping[str, Any]] = ()) -> str - Render zero-backtick Markdown sections for lockstep semver and symbol retention.
   - inspect_batch_guards(self, expected_files: Sequence[str], sprint_id: str = '', batch_id: str = '', remaining_batches: Optional[Sequence[Mapping[str, Any]]] = None, session_id: Optional[str] = None, tab_id: Optional[Any] = None, chat_scope: Optional[str] = None) -> Dict[str, Any] - Run lockstep semver and cross-batch symbol retention guards in one pass.
 
+### tasks/lib/python/mxy/tasks/PresetPackCapper.py (363 lines, 13,140 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestPresetPackCapper.py))
+
+- Summary: Enforces <=250 KB dev/baseline and <=120 KB Recon Quick-Seed pack caps.
+- Class PresetPackCapper - Caps dev/baseline presets at 250 KB and Recon seeds at 120 KB.
+  - __init__(self, resolve_fn: ResolveTokenFn) -> None - Bind single-token file resolver callback.
+  - isBaselineOrRecon(preset: Mapping[str, Any]) -> bool - Return True when preset targets a baseline or Recon seed pack.
+  - isCappedPreset(cls, preset: Mapping[str, Any]) -> bool - Return True when preset enforces the <=250 KB dev/baseline cap.
+  - expandBundleDocs(self, bundle_tok: str, profile: Optional[str], excl_set: AbstractSet[str]) -> List[Tuple[str, int]] - Resolve <proj>/docs/{AGENTS,DESIGN,DECISIONS,CLI,INVENTORY}.md.
+  - capPackFiles(self, preset: Mapping[str, Any], resolved_files: Sequence[str], profile: Optional[str] = None, max_bytes: int = DEFAULT_PACK_MAX_BYTES, exclude_files: Optional[Sequence[str]] = None, required_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Enforce <=250 KB cap on dev/baseline packs with @bundle fallback.
+  - capReconFiles(self, resolved_files: Sequence[str], profile: Optional[str] = None, max_bytes: int = RECON_PACK_MAX_BYTES, exclude_files: Optional[Sequence[str]] = None) -> Dict[str, Any] - Cap Recon or baseline seed files at max_bytes via router indexes.
+
 ### tasks/lib/python/mxy/tasks/ProbeBlockLexer.py (435 lines, 17,480 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestProbeBlockLexer.py))
 
 - Summary: Fail-closed quote- and continuation-aware lexer for Mode B [PROBE] envelopes.
@@ -2216,16 +2227,16 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseCard(cls, raw_text: str) -> Tuple[Dict[str, Any], str] - Parse leading YAML frontmatter and return (meta, verbatim_body).
   - inferMeta(cls, raw_meta: Mapping[str, Any], body: str, rel_path: Optional[str] = None) -> Dict[str, Any] - Infer missing frontmatter fields from rel_path, heading, and bullets.
 
-### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (483 lines, 18,453 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
+### tasks/lib/python/mxy/tasks/WorkCardLauncher.py (483 lines, 18,464 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardLauncher.py))
 
 - Summary: Direct multi-lane work-card launcher for sprint, agy, and local_farm.
 - WMC Imports: mxy.core (workspace)
 - Class WorkCardLauncher - Dispatches work cards to ChatX sprint composer-queue or magent harness.
   - __init__(self, projects_root: Optional[Path | str] = None, work_dir: Optional[Path | str] = None, environ: Optional[Mapping[str, str]] = None, http_post_fn: Optional[HttpPostFn] = None, run_cmd_fn: Optional[RunCmdFn] = None) -> None - Bind zero-CWD workspace root, catalog, and injectable I/O seams.
   - buildMvipPack(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES) -> Dict[str, Any] - Select <= max_bytes MVIP router files for card target_projects.
-  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES, *, same_window: bool = False, warmup_turn1: bool = True) -> Dict[str, Any] - Build /composer-queue enqueue payload with 4 Neon MED Recon seed.
+  - buildSprintPayload(self, card: Mapping[str, Any], max_bytes: int = MAX_MVIP_BYTES, *, same_window: bool = False, warmup_turn1: bool = False) -> Dict[str, Any] - Build /composer-queue enqueue payload with 4 Carbon MED Recon seed.
   - buildHarnessArgv(self, card: Mapping[str, Any], via: str) -> List[str] - Build zero-CWD magent harness run argv with --provider and --verify.
-  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, same_window: bool = False, warmup_turn1: bool = True, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
+  - launch(self, work_id: str, via: str = 'sprint', *, dry_run: bool = False, same_window: bool = False, warmup_turn1: bool = False, bridge_url: str = DEFAULT_BRIDGE_URL, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Launch work_id via sprint, agy, or local_farm (or dry-run).
   - formatLaunchReport(cls, result: Mapping[str, Any]) -> str - Render a concise zero-backtick ASCII launch receipt or preview.
 
 ### tasks/lib/python/mxy/tasks/WorkCardReconciler.py (461 lines, 18,308 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkCardReconciler.py))
@@ -2258,7 +2269,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - handleLine(self, raw_line: str, stdout: Optional[Any] = None, stderr: Optional[Any] = None, as_json: bool = False) -> Tuple[bool, int] - Parse and dispatch one interactive REPL command line.
   - runShell(self, stdin: Optional[Any] = None, stdout: Optional[Any] = None, stderr: Optional[Any] = None, once: bool = False, include_terminal: bool = False, as_json: bool = False) -> int - Run one-shot snapshot or interactive /exec-queue approval REPL.
 
-### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (508 lines, 18,949 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
+### tasks/lib/python/mxy/tasks/WorkIndexCompiler.py (560 lines, 21,463 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkIndexCompiler.py))
 
 - Summary: Deterministic WORK_INDEX.md compiler and priority-weighted wave solver.
 - WMC Imports: mxy.core (workspace)
@@ -2269,12 +2280,12 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - expandLockScopes(cls, target_projects: Optional[Sequence[str] | str]) -> List[str] - Expand target projects into sorted mutex lock scopes.
   - scanCards(self, work_dir: Optional[Path | str] = None) -> Dict[str, Any] - Scan active/, completed/, and done/ card trees under work_dir.
   - evaluateReadiness(cls, active_cards: Sequence[Mapping[str, Any]], completed_ids: Iterable[str] = ()) -> List[Dict[str, Any]] - Annotate active cards with readiness state and missing blockers.
-  - solveWave(cls, ready_cards: Sequence[Mapping[str, Any]], slots: int = DEFAULT_SLOTS, exclude_ids: Iterable[str] = ()) -> Dict[str, Any] - Compute up to slots mutually lock-disjoint ready cards.
-  - selectNextWave(self, slots: int = DEFAULT_SLOTS, work_dir: Optional[Path | str] = None, exclude_ids: Iterable[str] = ()) -> Dict[str, Any] - Scan work_dir and solve the next N-slot mutually disjoint wave.
+  - solveWave(cls, ready_cards: Sequence[Mapping[str, Any]], slots: int = DEFAULT_SLOTS, exclude_ids: Iterable[str] = (), include_projects: Optional[Sequence[str] | str] = None, exclude_projects: Optional[Sequence[str] | str] = None) -> Dict[str, Any] - Compute up to slots disjoint ready cards with project backfill.
+  - selectNextWave(self, slots: int = DEFAULT_SLOTS, work_dir: Optional[Path | str] = None, exclude_ids: Iterable[str] = (), include_projects: Optional[Sequence[str] | str] = None, exclude_projects: Optional[Sequence[str] | str] = None) -> Dict[str, Any] - Scan work_dir and solve the next N-slot mutually disjoint wave.
   - renderIndexMarkdown(cls, scan_result: Mapping[str, Any], wave_result: Optional[Mapping[str, Any]] = None) -> str - Render a concise, token-lean, zero-backtick WORK_INDEX.md overview.
   - compileIndex(self, work_dir: Optional[Path | str] = None, output_path: Optional[Path | str] = None, write: bool = True, slots: int = DEFAULT_SLOTS) -> Dict[str, Any] - Scan active cards, solve top wave, and compile WORK_INDEX.md.
 
-### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (737 lines, 27,294 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
+### tasks/lib/python/mxy/tasks/WorkPortfolioCli.py (726 lines, 27,466 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkPortfolioCli.py))
 
 - Summary: Zero-CWD CLI orchestrator for work backlog splitting, indexing, and waves.
 - Class WorkPortfolioCli - Implements split, index, and next subcommands for mxy work.

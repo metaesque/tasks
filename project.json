@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "tasks",
-  "version": "1.13.66",
+  "version": "1.13.67",
   "tag_prefix": "tasks-v",
   "changelog": "tasks/docs/CHANGELOG.md",
   "lockstep_group": "",

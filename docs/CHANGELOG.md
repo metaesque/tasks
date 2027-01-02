@@ -670,3 +670,23 @@
   and ledger state, persisting non-empty actions into OperatorRunbookStore and
   tasks/data/LAST_SPRINT_ACTIONS.md on every Stage-4 completion (including
   clean main seals) with 1:1 coverage in TestSprintCompletionFinisher.
+
+## Sprint MC-ROUTING-SEED - 2027-01-02
+
+- **Carbon-T1 Recon & Warm-Up Default Off (WorkCardLauncher):** Set
+  warmup_turn1=False by default across buildSprintPayload, _dispatchSprint, and
+  launch while preserving explicit opt-in, and routed Turn-1 Recon payloads to
+  4 Carbon MED (/carbon med) with allow_family_switch=True.
+- **Slim Seed Presets, 250 KB Pack Cap, & Media Mission Control
+  (PresetPackCapper, ChatPresetCatalog, chat_presets.json):** Removed
+  WORKSPACE_INTERFACE.md and WORKSPACE_INVENTORY.md from per-project dev and
+  comprehensive tier_templates, extracted PresetPackCapper enforcing a <= 250
+  KB cap on dev and baseline presets (falling back from > 250 KB @bundle:{proj}
+  shorthands to {proj}/docs/{AGENTS,DESIGN,DECISIONS,CLI,INVENTORY}.md), and
+  added the lean [X] media_mission_control workflow preset.
+- **Project-Filtered Wave Backfill & P3 SWEEP Portfolio (WorkIndexCompiler,
+  WorkPortfolioCli):** Added --projects (Phase-1 prioritized disjoint solve
+  plus Phase-2 disjoint backfill) and --exclude-projects to mxy work next and
+  WorkIndexCompiler.solveWave, and authored nine unblocked P3 SWEEP-{PROJ}
+  backfill cards across hays, finance, food, learn, node, trawler, mail, qs,
+  and audio.

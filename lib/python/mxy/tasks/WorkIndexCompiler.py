@@ -318,21 +318,50 @@ class WorkIndexCompiler:
         return best_indices, ("exact_capped" if budget_hit else "exact")
 
     @classmethod
+    def _cardProjects(cls, card: Mapping[str, Any]) -> Set[str]:
+        """Extract normalized project slugs for card filtering."""
+        raw_tp = card.get("target_projects")
+        if raw_tp:
+            return set(WorkCardCodec.normalizeProjects(raw_tp))
+        raw_locks = [
+            scope
+            for scope in (card.get("lock_scopes") or ())
+            if scope != cls.GENERAL_LOCK_SCOPE
+        ]
+        return set(WorkCardCodec.normalizeProjects(raw_locks))
+
+    @classmethod
+    def _solveOrderedSubset(
+        cls, ordered: Sequence[Mapping[str, Any]], slots: int
+    ) -> Tuple[List[int], str]:
+        """Solve up to slots disjoint indices from weight-sorted cards."""
+        if not ordered or slots <= 0:
+            return [], "exact"
+        if len(ordered) <= cls.EXACT_SOLVER_LIMIT:
+            return cls._branchAndBound(ordered, slots)
+        return cls._greedyFallback(ordered, slots), "greedy"
+
+    @classmethod
     def solveWave(
         cls,
         ready_cards: Sequence[Mapping[str, Any]],
         slots: int = DEFAULT_SLOTS,
         exclude_ids: Iterable[str] = (),
+        include_projects: Optional[Sequence[str] | str] = None,
+        exclude_projects: Optional[Sequence[str] | str] = None,
     ) -> Dict[str, Any]:
-        """Compute up to slots mutually lock-disjoint ready cards."""
+        """Compute up to slots disjoint ready cards with project backfill."""
         if slots < 1:
             raise ValueError(f"slots must be >= 1, got {slots!r}")
         excluded = {str(x).strip() for x in exclude_ids if str(x).strip()}
+        incl_projs = set(WorkCardCodec.normalizeProjects(include_projects))
+        excl_projs = set(WorkCardCodec.normalizeProjects(exclude_projects))
         eligible = [
             dict(c)
             for c in ready_cards
             if c.get("readiness", "ready") == "ready"
             and str(c.get("id") or "") not in excluded
+            and not (excl_projs and (cls._cardProjects(c) & excl_projs))
         ]
         ordered = sorted(
             eligible,
@@ -340,38 +369,53 @@ class WorkIndexCompiler:
         )
         if not ordered:
             return {
-                "slots": slots,
-                "solver": "exact",
-                "total_weight": 0,
-                "ready_candidates": 0,
-                "selected": [],
+                "slots": slots, "solver": "exact", "total_weight": 0,
+                "ready_candidates": 0, "selected": [],
                 "skipped_lock_conflicts": [],
             }
 
-        if len(ordered) <= cls.EXACT_SOLVER_LIMIT:
-            chosen_idx, solver_mode = cls._branchAndBound(ordered, slots)
+        if incl_projs:
+            pref = [c for c in ordered if cls._cardProjects(c) & incl_projs]
+            rest = [c for c in ordered if not (cls._cardProjects(c) & incl_projs)]
+            p1_idx, mode1 = cls._solveOrderedSubset(pref, slots)
+            selected = [pref[i] for i in p1_idx]
+            selected_locks: Set[str] = {
+                lk for card in selected for lk in card["lock_scopes"]
+            }
+            rem_slots = slots - len(selected)
+            mode2 = "exact"
+            if rem_slots > 0 and rest:
+                avail_rest = [
+                    c
+                    for c in rest
+                    if not cls._locksConflict(set(c["lock_scopes"]), selected_locks)
+                ]
+                p2_idx, mode2 = cls._solveOrderedSubset(avail_rest, rem_slots)
+                for idx in p2_idx:
+                    selected.append(avail_rest[idx])
+                    selected_locks.update(avail_rest[idx]["lock_scopes"])
+            modes = {mode1, mode2}
+            solver_mode = (
+                "greedy"
+                if "greedy" in modes
+                else ("exact_capped" if "exact_capped" in modes else "exact")
+            )
         else:
-            chosen_idx = cls._greedyFallback(ordered, slots)
-            solver_mode = "greedy"
+            chosen_idx, solver_mode = cls._solveOrderedSubset(ordered, slots)
+            selected = [ordered[i] for i in chosen_idx]
+            selected_locks = {
+                lk for card in selected for lk in card["lock_scopes"]
+            }
 
-        chosen_set = set(chosen_idx)
-        selected = [ordered[i] for i in chosen_idx]
-        selected_locks: Set[str] = set()
-        for card in selected:
-            selected_locks.update(card["lock_scopes"])
-
+        chosen_ids = {str(c.get("id") or "") for c in selected}
         conflicts: List[Dict[str, Any]] = []
-        for idx, card in enumerate(ordered):
-            if idx in chosen_set:
+        for card in ordered:
+            if str(card.get("id") or "") in chosen_ids:
                 continue
             cand_locks = set(card["lock_scopes"])
             if cls._locksConflict(cand_locks, selected_locks):
                 direct = cand_locks & selected_locks
-                overlap = (
-                    sorted(direct)
-                    if direct
-                    else [cls.GENERAL_LOCK_SCOPE]
-                )
+                overlap = sorted(direct) if direct else [cls.GENERAL_LOCK_SCOPE]
                 conflicts.append({"id": card["id"], "overlap": overlap})
 
         return {
@@ -388,11 +432,19 @@ class WorkIndexCompiler:
         slots: int = DEFAULT_SLOTS,
         work_dir: Optional[Path | str] = None,
         exclude_ids: Iterable[str] = (),
+        include_projects: Optional[Sequence[str] | str] = None,
+        exclude_projects: Optional[Sequence[str] | str] = None,
     ) -> Dict[str, Any]:
         """Scan work_dir and solve the next N-slot mutually disjoint wave."""
         scan = self.scanCards(work_dir=work_dir)
         ready = [c for c in scan["cards"] if c["readiness"] == "ready"]
-        wave = self.solveWave(ready, slots=slots, exclude_ids=exclude_ids)
+        wave = self.solveWave(
+            ready,
+            slots=slots,
+            exclude_ids=exclude_ids,
+            include_projects=include_projects,
+            exclude_projects=exclude_projects,
+        )
         return {
             "ok": True,
             "work_dir": scan["work_dir"],

@@ -81,9 +81,23 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.assertTrue(s_args.force)
         self.assertTrue(s_args.json)
 
-        n_args = parser.parse_args(["next", "--slots", "3", "--exclude", "A,B"])
+        n_args = parser.parse_args(
+            [
+                "next",
+                "--slots",
+                "3",
+                "--projects",
+                "qs,food",
+                "--exclude-projects",
+                "core,chatx",
+                "--exclude",
+                "A,B",
+            ]
+        )
         self.assertEqual(n_args.subcommand, "next")
         self.assertEqual(n_args.slots, 3)
+        self.assertEqual(n_args.projects, ["qs,food"])
+        self.assertEqual(n_args.exclude_projects, ["core,chatx"])
         self.assertEqual(n_args.exclude, ["A,B"])
 
         r_args = parser.parse_args(
@@ -304,6 +318,50 @@ class TestWorkPortfolioCli(unittest.TestCase):
         self.assertTrue("W-QS [P1] [sprint]" in excl_text)
         self.assertTrue("path=active/qs/W-QS.md" in excl_text)
         self.assertFalse("1. W-CORE" in excl_text)
+
+    def test_runCli_nextFilters(self) -> None:
+        """Prioritize --projects cards with disjoint backfill and --exclude-projects."""
+        WorkPortfolioCli.runCli(
+            ["--projects-root", str(self.root), "split", "--commit"],
+            stdout=io.StringIO(),
+        )
+        for wid, proj in (("SWEEP-FOOD", "food"), ("SWEEP-NODE", "node")):
+            WorkPortfolioCli.runCli(
+                [
+                    "--projects-root",
+                    str(self.root),
+                    "add",
+                    wid,
+                    f"{proj} sweep",
+                    "--project",
+                    proj,
+                    "--priority",
+                    "P3",
+                ],
+                stdout=io.StringIO(),
+            )
+        out_flt = io.StringIO()
+        rc = WorkPortfolioCli.runCli(
+            [
+                "--projects-root",
+                str(self.root),
+                "next",
+                "--slots",
+                "3",
+                "--projects",
+                "food,node",
+                "--exclude-projects",
+                "core",
+                "--json",
+            ],
+            stdout=out_flt,
+        )
+        self.assertEqual(rc, 0)
+        wave = json.loads(out_flt.getvalue())
+        self.assertEqual(
+            [c["id"] for c in wave["selected"]],
+            ["SWEEP-FOOD", "SWEEP-NODE", "W-QS"],
+        )
 
     def test_runCli_show(self) -> None:
         """Inspect active card details in human and JSON modes."""
