@@ -506,6 +506,35 @@ class SprintCompletionFinisher:
         tmp_p.write_text(last_md, encoding="utf-8")
         tmp_p.replace(out_path)
 
+    @staticmethod
+    def _mergeManualActions(
+        *sources: Optional[Sequence[Any]],
+    ) -> List[Dict[str, str]]:
+        """Normalize and deduplicate manual_actions across sprint sources."""
+        merged: List[Dict[str, str]] = []
+        seen: Set[Tuple[str, str]] = set()
+        for seq in sources:
+            if not seq:
+                continue
+            for item in seq:
+                if isinstance(item, str):
+                    title = item.strip()
+                    norm = {"title": title, "command": "", "note": ""} if title else None
+                elif isinstance(item, Mapping):
+                    title = str(item.get("title") or "").strip()
+                    cmd = str(item.get("command") or "").strip()
+                    note = str(item.get("note") or "").strip()
+                    norm = {"title": title, "command": cmd, "note": note} if title else None
+                else:
+                    norm = None
+                if not norm:
+                    continue
+                key = (norm["title"].lower(), norm["command"].lower())
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(norm)
+        return merged
+
     def finishSprint(
         self,
         sprint_id: str,
@@ -517,7 +546,7 @@ class SprintCompletionFinisher:
         auto_push: Optional[bool] = None,
         autonomy_mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Run Stage-4 .bak cleanup, work-card reconciliation, and main seal."""
+        """Run Stage-4 .bak cleanup, card reconcile, main seal, and actions."""
         clean_sid = str(sprint_id or "").strip()
         ledger = self.sprint_ledger.load_ledger(clean_sid) if clean_sid else None
         extra_paths = list((version_bumps or {}).get("updated_files") or ())
@@ -537,7 +566,10 @@ class SprintCompletionFinisher:
                 clean_sid, ledger=ledger, extra_paths=extra_paths,
                 target_projects=projects, auto_push=auto_push,
             )
-        final_actions = [dict(a) for a in (manual_actions or ()) if isinstance(a, Mapping)]
+        ledger_actions = (
+            ledger.get("manual_actions") if isinstance(ledger, Mapping) else None
+        )
+        final_actions = self._mergeManualActions(manual_actions, ledger_actions)
         appended: List[Dict[str, str]] = []
         reason = str(vcs_seal.get("reason") or "")
         if not vcs_seal.get("ok") and reason != "not_a_git_repo":
@@ -548,8 +580,18 @@ class SprintCompletionFinisher:
                 target_projects=projects,
             )
             appended.append(fallback)
-            final_actions.append(fallback)
-            self._persistFallbackActions(clean_sid or "sprint", title, final_actions, completed_batches)
+            final_actions = self._mergeManualActions(final_actions, [fallback])
+        actions_persisted = False
+        last_actions_rel: Optional[str] = None
+        if final_actions:
+            eff_title = title or str((ledger or {}).get("title") or clean_sid)
+            self._persistFallbackActions(
+                clean_sid or "sprint", eff_title, final_actions, completed_batches
+            )
+            actions_persisted = True
+            last_actions_rel = self.paths.format_rel(
+                self.paths.last_sprint_actions_path
+            )
         return {
             "ok": True,
             "sprint_id": clean_sid,
@@ -558,4 +600,6 @@ class SprintCompletionFinisher:
             "vcs_seal": vcs_seal,
             "appended_actions": appended,
             "manual_actions": final_actions,
+            "actions_persisted": actions_persisted,
+            "last_sprint_actions_path": last_actions_rel,
         }

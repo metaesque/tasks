@@ -1813,7 +1813,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - peek_delta_bundle(cls, paths: WorkspacePaths) -> Tuple[Optional[str], int] - Inspect cached sprint_audit_delta_pack.txt without rebuilding on GET.
   - stage_delta_bundle(cls, paths: WorkspacePaths, overhead_bytes: int = 0) -> Optional[Dict[str, Any]] - Compile <=120 KB SprintAuditWaveExporter delta bundle for /seed-preset.
 
-### tasks/lib/python/mxy/tasks/SprintCompletionFinisher.py (561 lines, 24,972 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintCompletionFinisher.py))
+### tasks/lib/python/mxy/tasks/SprintCompletionFinisher.py (605 lines, 26,816 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintCompletionFinisher.py))
 
 - Summary: Stage-4 sprint finisher for .bak cleanup, direct main seal, and work cards.
 - Class SprintCompletionFinisher - Prunes .bak files, seals clean main commits, and reconciles work cards.
@@ -1824,7 +1824,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - commitWorktreesOnMain(self, sprint_id: str, ledger: Optional[Mapping[str, Any]] = None, extra_paths: Sequence[str] = (), target_projects: Sequence[str] = (), auto_push: Optional[bool] = None) -> Dict[str, Any] - Path-scoped commit of sprint-owned files on main, optionally pushing.
   - reconcileWorkCards(self, sprint_id: str) -> Dict[str, Any] - Archive active work card for sprint_id and recompile WORK_INDEX.md.
   - buildManualCommitAction(cls, sprint_id: str, reason: str, foreign_files: Sequence[str] = (), target_projects: Sequence[str] = ()) -> Dict[str, str] - Build a concrete fallback manual git commit action without backticks.
-  - finishSprint(self, sprint_id: str, title: str = '', manual_actions: Optional[Sequence[Mapping[str, Any]]] = None, completed_batches: Optional[Sequence[str]] = None, version_bumps: Optional[Mapping[str, Any]] = None, auto_seal: Optional[bool] = None, auto_push: Optional[bool] = None, autonomy_mode: Optional[str] = None) -> Dict[str, Any] - Run Stage-4 .bak cleanup, work-card reconciliation, and main seal.
+  - finishSprint(self, sprint_id: str, title: str = '', manual_actions: Optional[Sequence[Mapping[str, Any]]] = None, completed_batches: Optional[Sequence[str]] = None, version_bumps: Optional[Mapping[str, Any]] = None, auto_seal: Optional[bool] = None, auto_push: Optional[bool] = None, autonomy_mode: Optional[str] = None) -> Dict[str, Any] - Run Stage-4 .bak cleanup, card reconcile, main seal, and actions.
 
 ### tasks/lib/python/mxy/tasks/SprintFeatureDigestCompiler.py (651 lines, 24,645 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestSprintFeatureDigestCompiler.py))
 

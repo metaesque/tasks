@@ -85,23 +85,30 @@ class TestSprintCompletionFinisher(unittest.TestCase):
             text=True,
         )
 
-    def _seedSprint(self, sprint_id: str, autonomy_mode: str = "yolo") -> None:
+    def _seedSprint(
+        self,
+        sprint_id: str,
+        autonomy_mode: str = "yolo",
+        manual_actions: list[dict[str, str]] | None = None,
+    ) -> None:
+        """Register a completed sprint ledger and record synthetic writes."""
         s_led = SprintStateLedger(self.paths)
-        s_led.register_or_update_sprint(
-            {
-                "sprint_id": sprint_id,
-                "title": "Auto Seal Test",
-                "target_projects": ["tasks"],
-                "autonomy_mode": autonomy_mode,
-                "batches": [
-                    {
-                        "id": "B1",
-                        "title": "Update Base",
-                        "expected_files": ["tasks/lib/Base.py", "tasks/lib/NewMod.py"],
-                    }
-                ],
-            }
-        )
+        manifest = {
+            "sprint_id": sprint_id,
+            "title": "Auto Seal Test",
+            "target_projects": ["tasks"],
+            "autonomy_mode": autonomy_mode,
+            "batches": [
+                {
+                    "id": "B1",
+                    "title": "Update Base",
+                    "expected_files": ["tasks/lib/Base.py", "tasks/lib/NewMod.py"],
+                }
+            ],
+        }
+        if manual_actions is not None:
+            manifest["manual_actions"] = manual_actions
+        s_led.register_or_update_sprint(manifest)
         s_led.mark_completed(sprint_id)
         (self.root / "tasks" / "lib" / "Base.py").write_text("BASE = 2\n", encoding="utf-8")
         (self.root / "tasks" / "lib" / "NewMod.py").write_text("NEW = 1\n", encoding="utf-8")
@@ -247,6 +254,85 @@ class TestSprintCompletionFinisher(unittest.TestCase):
         self.assertEqual(res["vcs_seal"]["reason"], "opsec_blocked")
         self.assertEqual(self._git(["rev-parse", "HEAD"]).stdout.strip(), head_before)
         self.assertEqual(len(res["appended_actions"]), 1)
+
+    def test_finishSprint_actions(self) -> None:
+        """Persist explicit manual_actions to LAST_SPRINT_ACTIONS.md on clean seal."""
+        self._seedSprint("SP-ACTS")
+        actions = [
+            {
+                "title": "Inspect operator runbook",
+                "command": "python3 tasks/bin/chatx_sprint.py actions --pending",
+                "note": "Verify persisted Stage-4 commands.",
+            },
+            {
+                "title": "Run tasks unit suite",
+                "command": "python3 tasks/bin/run_tests.py --project tasks",
+                "note": "Confirm green suite.",
+            },
+        ]
+        res = self.finisher.finishSprint(
+            "SP-ACTS",
+            title="Actions Seal",
+            manual_actions=actions,
+            completed_batches=["B1"],
+            version_bumps={"updated_files": ["tasks/project.json"]},
+        )
+        self.assertTrue(res["ok"], res)
+        self.assertTrue(res["vcs_seal"]["ok"], res["vcs_seal"])
+        self.assertEqual(res["appended_actions"], [])
+        self.assertTrue(res["actions_persisted"])
+        self.assertEqual(
+            res["last_sprint_actions_path"], "tasks/data/LAST_SPRINT_ACTIONS.md"
+        )
+        self.assertEqual(len(res["manual_actions"]), 2)
+        last_p = self.paths.last_sprint_actions_path
+        self.assertTrue(last_p.is_file())
+        last_txt = last_p.read_text(encoding="utf-8")
+        self.assertTrue("Inspect operator runbook" in last_txt, last_txt[:160])
+        self.assertTrue("chatx_sprint.py actions --pending" in last_txt, last_txt[:240])
+        rows = self.finisher.runbook_store.list_sprints(sprint_id="SP-ACTS")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["action_count"], 2)
+
+    def test_finishSprint_ledgerActions(self) -> None:
+        """Merge and deduplicate ledger and explicit manual_actions on clean seal."""
+        self._seedSprint(
+            "SP-LEDGER-ACTS",
+            manual_actions=[
+                {
+                    "title": "Inspect runbook",
+                    "command": "python3 tasks/bin/chatx_sprint.py actions",
+                    "note": "From ledger.",
+                },
+                {
+                    "title": "Check model drift",
+                    "command": "python3 tasks/bin/chatx_sprint.py models --check",
+                    "note": "Verify tiers.",
+                },
+            ],
+        )
+        res = self.finisher.finishSprint(
+            "SP-LEDGER-ACTS",
+            manual_actions=[
+                {
+                    "title": "Inspect runbook",
+                    "command": "python3 tasks/bin/chatx_sprint.py actions",
+                    "note": "Duplicate from arg.",
+                },
+            ],
+            version_bumps={"updated_files": ["tasks/project.json"]},
+        )
+        self.assertTrue(res["vcs_seal"]["ok"], res["vcs_seal"])
+        self.assertTrue(res["actions_persisted"])
+        self.assertEqual(len(res["manual_actions"]), 2)
+        last_txt = self.paths.last_sprint_actions_path.read_text(encoding="utf-8")
+        self.assertTrue("Check model drift" in last_txt, last_txt[:240])
+
+        self._seedSprint("SP-EMPTY-ACTS")
+        empty_res = self.finisher.finishSprint("SP-EMPTY-ACTS")
+        self.assertTrue(empty_res["vcs_seal"]["ok"])
+        self.assertFalse(empty_res["actions_persisted"])
+        self.assertIsNone(empty_res["last_sprint_actions_path"])
 
     def test_collectOwnedPaths_derived(self) -> None:
         """Include project.json, project docs, root WORKSPACE_*.md, and verify vcs.json."""

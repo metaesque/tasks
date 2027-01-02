@@ -656,3 +656,17 @@
   and WORKSPACE_INVENTORY.md in under 0.5s by pure file concatenation of
   existing sibling docs with deterministic Table of Contents and project glue
   banners without re-parsing sibling source trees.
+
+## Sprint SPRINT-STAGE4-RL - 2027-01-01
+
+- **Mandatory Stage-4 Operator Verification Commands
+  (config/prompts/sprint_plan.md):** Updated the Turn-2 Blueprint template so
+  every impl Blueprint populates top-level manual_actions with 2-4 concrete
+  Stage-4 operator verification or feature-discovery CLI commands while
+  retaining the 3-way daemon restart exclusions and Chrome reload guidance.
+- **Unconditional Stage-4 Action Persistence (SprintCompletionFinisher):**
+  Added _mergeManualActions and updated SprintCompletionFinisher.finishSprint
+  to merge and deduplicate sprint-declared manual_actions from both arguments
+  and ledger state, persisting non-empty actions into OperatorRunbookStore and
+  tasks/data/LAST_SPRINT_ACTIONS.md on every Stage-4 completion (including
+  clean main seals) with 1:1 coverage in TestSprintCompletionFinisher.

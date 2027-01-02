@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 380 (21.52M) | Collapsed Cache Dirs: 4 (394 files)
+Scope: tasks | Listed Files: 380 (21.29M) | Collapsed Cache Dirs: 4 (399 files)
 
 ## tasks (5 files, 17.0K)
 - .gitignore | 1.3K 73L
@@ -31,18 +31,18 @@ Scope: tasks | Listed Files: 380 (21.52M) | Collapsed Cache Dirs: 4 (394 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L | cli; fn:build_parser,main
 - sync_todos.py | 25.9K 627L | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (8 files, 15.04M)
+## tasks/data (8 files, 14.81M)
 - .gitignore | 152B 11L
-- file_attributions.json | 1.33M 32087L
-- index_mtime_cache.json | 1.82M 241L
-- operator_runbook.json | 299.7K 7152L | json:dict(schema_version,updated_at,sprints)
-- OPERATOR_RUNBOOK.md | 201.9K 3586L
+- file_attributions.json | 1.35M 32597L
+- index_mtime_cache.json | 1.83M 241L
+- operator_runbook.json | 304.3K 7271L | json:dict(schema_version,updated_at,sprints)
+- OPERATOR_RUNBOOK.md | 205.0K 3654L
 - RECENT_FEATURES.md | 120.7K 2298L
-- symbol_index.json | 11.28M large
-- vcs_seals.json | 2.1K 53L | json:dict(schema_version,seals)
+- symbol_index.json | 11.00M large
+- vcs_seals.json | 8.3K 219L | json:dict(schema_version,seals)
 - [cache/archive] handoffs/ | 8 files, 88.1K (collapsed)
-- [cache/archive] logs/ | 11 files, 26.52M (collapsed)
-- [cache/archive] sprints/ | 372 files, 10.66M (collapsed)
+- [cache/archive] logs/ | 11 files, 27.25M (collapsed)
+- [cache/archive] sprints/ | 377 files, 10.74M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
 ## tasks/data/health (1 files, 3.9K)
@@ -51,9 +51,9 @@ Scope: tasks | Listed Files: 380 (21.52M) | Collapsed Cache Dirs: 4 (394 files)
 ## tasks/data/network (1 files, 505B)
 - metaclaw_network.pac | 505B bin
 
-## tasks/docs (8 files, 464.0K)
+## tasks/docs (8 files, 464.9K)
 - AGENTS.md | 2.4K 37L
-- CHANGELOG.md | 38.4K 658L
+- CHANGELOG.md | 39.2K 672L
 - CLI.md | 26.3K 453L
 - DECISIONS.md | 10.5K 167L
 - DESIGN.md | 7.8K 129L
@@ -184,7 +184,7 @@ Scope: tasks | Listed Files: 380 (21.52M) | Collapsed Cache Dirs: 4 (394 files)
 - SingleTestTargetResolver.py | 14.6K 380L | ✓test; cls:SingleTestTargetResolver(6m:discoverProjects,validateKeywordRegex,filterTestCaseNames,buildSiblingPythonpaths,buildPythonpathEnv,resolveTargets)
 - SprintArchetypeValidator.py | 18.5K 434L | ✓test; cls:SprintArchetypeValidator(13m:normalize_kind,normalize_post_batch_hook,normalize_gear,normalize_tier,normalize_model,enrich_model_routing,normalize_autonomy_mode,normalize_max_discovery_turns,+5)
 - SprintAuditSeedBuilder.py | 11.4K 260L | ✓test; cls:SprintAuditSeedBuilder(6m:build_audit_preset_def,version_tier_template,default_fallback_config,ensure_workflow_list,peek_delta_bundle,stage_delta_bundle)
-- SprintCompletionFinisher.py | 24.4K 561L | ✓test; cls:SprintCompletionFinisher(7m:pruneProjectBackups,collectOwnedPaths,partitionDirtyWorktree,commitWorktreesOnMain,reconcileWorkCards,buildManualCommitAction,finishSprint)
+- SprintCompletionFinisher.py | 26.2K 605L | ✓test; cls:SprintCompletionFinisher(7m:pruneProjectBackups,collectOwnedPaths,partitionDirtyWorktree,commitWorktreesOnMain,reconcileWorkCards,buildManualCommitAction,finishSprint)
 - SprintFeatureDigestCompiler.py | 24.1K 651L | ✓test; cls:SprintFeatureDigestCompiler(7m:sanitizeText,parseChangelog,compileDigest,renderMarkdown,writeDigest,registerSubcommand,runCliCommand)
 - SprintGitSealer.py | 31.2K 709L | ✓test; cls:SprintGitSealer(5m:collectSprintPaths,sealSprint,getStatus,listSeals,pushSprint)
 - SprintLedgerSuperseder.py | 15.0K 370L | ✓test; cls:SprintLedgerSuperseder(4m:sync_index_statuses,resolve_parent_sprint_ids,supersede_for_registration,supersede_sprint)
@@ -231,7 +231,7 @@ Scope: tasks | Listed Files: 380 (21.52M) | Collapsed Cache Dirs: 4 (394 files)
 - HealthMatrixAssets.py | 12.0K 259L | ✓test; cls:HealthMatrixAssets(8m:escape,openTag,closeTag,wrapTag,renderSparklineSvg,renderCss,renderJs,renderDocument)
 - HealthPortalServer.py | 15.0K 372L | ✓test; cls:HealthPortalServer(7m:resolvePort,discoverCanaryDomains,buildSummary,listActions,executeAction,dispatchRequest,createHttpServer)
 
-## tasks/tests/python/mxy/tasks (167 files, 2.42M)
+## tasks/tests/python/mxy/tasks (167 files, 2.43M)
 - __init__.py | 1.0K 29L
 - TestAddendumNumberer.py | 1.6K 46L | cli; cls:TestAddendumNumberer(2m)
 - TestAppendDirectiveApplier.py | 9.2K 209L | cli; cls:TestAppendDirectiveApplier(9m)
@@ -359,7 +359,7 @@ Scope: tasks | Listed Files: 380 (21.52M) | Collapsed Cache Dirs: 4 (394 files)
 - TestSingleTestTargetResolver.py | 8.8K 224L | cli; cls:TestSingleTestTargetResolver(8m)
 - TestSprintArchetypeValidator.py | 10.9K 256L | cli; cls:TestSprintArchetypeValidator(11m)
 - TestSprintAuditSeedBuilder.py | 9.8K 204L | cli; cls:TestSprintAuditSeedBuilder(4m)
-- TestSprintCompletionFinisher.py | 12.7K 284L | cli; cls:TestSprintCompletionFinisher(9m)
+- TestSprintCompletionFinisher.py | 16.3K 370L | cli; cls:TestSprintCompletionFinisher(11m)
 - TestSprintFeatureDigestCompiler.py | 11.5K 273L | cli; cls:TestSprintFeatureDigestCompiler(8m)
 - TestSprintGitSealer.py | 16.1K 378L | cli; cls:TestSprintGitSealer(10m)
 - TestSprintLedgerSuperseder.py | 9.4K 229L | cli; cls:TestSprintLedgerSuperseder(5m)
