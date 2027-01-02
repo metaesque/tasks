@@ -42,7 +42,10 @@ class TestWorkspaceMultiRepoCommitter(unittest.TestCase):
             "GIT_COMMITTER_NAME": "Test User",
             "GIT_COMMITTER_EMAIL": "test@localhost",
         }
-        (self.root / ".gitignore").write_text(".env\n*.bak\nconfig/local/\ntasks/\n", encoding="utf-8")
+        (self.root / ".gitignore").write_text(
+            ".env\n*.bak\n/metaxy\n/metaxy/\nconfig/local/\nconfig/work/\ntasks/\n",
+            encoding="utf-8",
+        )
         (self.root / "core" / "README.md").write_text("# Core\n", encoding="utf-8")
         self._git(self.root, ["init", "-b", "main"])
         self._git(self.root, ["add", ".gitignore", "core/README.md"])
@@ -95,6 +98,81 @@ class TestWorkspaceMultiRepoCommitter(unittest.TestCase):
         self.assertTrue(f"Change-Id: {cid}" in tasks_msg)
         self.assertTrue(f"Core-Commit: {root_sha}" in tasks_msg)
 
+    def test_discoverRepos_rootSymlink(self) -> None:
+        """Skip root metaxy -> . symlink duplicates and strip root metaxy/ prefix."""
+        (self.root / "metaxy").symlink_to(self.root)
+        (self.root / "core" / "README.md").write_text("# Core v2\n", encoding="utf-8")
+
+        repos = self.committer.discoverRepos()
+        self.assertEqual([r[0] for r in repos], [".", "tasks"])
+        only_root = self.committer.discoverRepos(["metaxy"])
+        self.assertEqual([r[0] for r in only_root], ["."])
+
+        info = self.committer.inspectRepoDirty(".", self.root, "metaxy/")
+        self.assertTrue(info["ok"], info)
+        self.assertEqual(info["ws_staged"], ["core/README.md"])
+        self.assertFalse(any(p.startswith("metaxy/") for p in info["ws_staged"]))
+
+    def test_commitAll_rootSymlink(self) -> None:
+        """Commit root cleanly with zero GITIGNORE_VIOLATION when metaxy -> . exists."""
+        (self.root / "metaxy").symlink_to(self.root)
+        (self.root / "core" / "README.md").write_text("# Core v3\n", encoding="utf-8")
+        (self.tasks_dir / "README.md").write_text("# Tasks v3\n", encoding="utf-8")
+
+        res = self.committer.commitAll(message="feat: root symlink safe")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual([c["repo"] for c in res["commits"]], [".", "tasks"])
+        self.assertEqual(res["commits"][0]["staged_count"], 1)
+
+    def test_commitAll_overlays(self) -> None:
+        """Exclude index-tracked and symlinked gitignored config/work and local paths."""
+        work_card = self.root / "config" / "work" / "active" / "CARD-1.md"
+        work_old = self.root / "config" / "work" / "active" / "OLD.md"
+        work_gone = self.root / "config" / "work" / "retired" / "GONE.md"
+        work_card.parent.mkdir(parents=True, exist_ok=True)
+        work_gone.parent.mkdir(parents=True, exist_ok=True)
+        work_card.write_text("# v1\n", encoding="utf-8")
+        work_old.write_text("# old\n", encoding="utf-8")
+        work_gone.write_text("# gone\n", encoding="utf-8")
+        self._git(
+            self.root,
+            [
+                "add",
+                "-f",
+                "config/work/active/CARD-1.md",
+                "config/work/active/OLD.md",
+                "config/work/retired/GONE.md",
+            ],
+        )
+        self._git(self.root, ["commit", "-m", "legacy tracked overlay"])
+
+        ext_local = Path(self.tmp.name).resolve() / "ext_local"
+        ext_local.mkdir(parents=True, exist_ok=True)
+        (ext_local / "secret.md").write_text("local overlay\n", encoding="utf-8")
+        (self.root / "config" / "local").symlink_to(ext_local)
+
+        work_card.write_text("# v2 modified in ignored overlay\n", encoding="utf-8")
+        work_old.unlink()
+        work_gone.unlink()
+        work_gone.parent.rmdir()
+        (self.root / "core" / "README.md").write_text("# Core v4\n", encoding="utf-8")
+
+        dry = self.committer.commitAll(message="feat: overlay filter", dry_run=True)
+        self.assertTrue(dry["ok"], dry)
+        self.assertEqual(len(dry["repos"]), 1)
+        self.assertEqual(dry["repos"][0]["staged_paths"], ["core/README.md"])
+        self.assertEqual(dry["repos"][0]["deleted_paths"], [])
+
+        res = self.committer.commitAll(message="feat: overlay filter", dry_run=False)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(res["commits"]), 1)
+        changed = (
+            self._git(self.root, ["show", "--name-only", "--format=", "HEAD"])
+            .stdout.strip()
+            .splitlines()
+        )
+        self.assertEqual(changed, ["core/README.md"])
+
     def test_commitAll_abortBak(self) -> None:
         """Abort fail-closed before any commit when sibling has untracked .bak file."""
         (self.root / "core" / "README.md").write_text("# Core v2\n", encoding="utf-8")
@@ -108,8 +186,13 @@ class TestWorkspaceMultiRepoCommitter(unittest.TestCase):
         self.assertEqual(res["reason"], "hygiene_blocked")
         codes = {v["code"] for v in res["violations"]}
         self.assertIn("STRAY_ARTIFACT", codes)
-        self.assertEqual(self._git(self.root, ["rev-parse", "HEAD"]).stdout.strip(), root_head)
-        self.assertEqual(self._git(self.tasks_dir, ["rev-parse", "HEAD"]).stdout.strip(), tasks_head)
+        self.assertEqual(
+            self._git(self.root, ["rev-parse", "HEAD"]).stdout.strip(), root_head
+        )
+        self.assertEqual(
+            self._git(self.tasks_dir, ["rev-parse", "HEAD"]).stdout.strip(),
+            tasks_head,
+        )
 
     def test_commitAll_abortLeak(self) -> None:
         """Abort fail-closed on private overlay path or secret leak before committing."""
@@ -127,7 +210,9 @@ class TestWorkspaceMultiRepoCommitter(unittest.TestCase):
         codes = {v["code"] for v in res["violations"]}
         self.assertIn("PRIVATE_OVERLAY_LEAK", codes)
         self.assertIn("OPSEC_GITHUB_TOKEN", codes)
-        self.assertEqual(self._git(self.root, ["rev-parse", "HEAD"]).stdout.strip(), root_head)
+        self.assertEqual(
+            self._git(self.root, ["rev-parse", "HEAD"]).stdout.strip(), root_head
+        )
 
     def test_formatCommitReport(self) -> None:
         """Format zero-backtick ASCII summary for commits and violations."""

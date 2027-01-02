@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import fnmatch
 import hashlib
 import os
 import shutil
@@ -16,12 +17,15 @@ from .WorkspacePaths import WorkspacePaths
 
 RunGitFn = Callable[..., subprocess.CompletedProcess[str]]
 
+RunGitFn = Callable[..., subprocess.CompletedProcess[str]]
+
 
 class WorkspaceMultiRepoCommitter:
     """Commits root first and dirty sibling repos second after hygiene checks."""
 
     STRAY_SUFFIXES: Tuple[str, ...] = (".bak", ".tmp", ".orig", ".rej", ".swp")
     PRIVATE_PATH_MARKERS: Tuple[str, ...] = ("config/local/", ".local/")
+    ROOT_ALIASES: Tuple[str, ...] = (".", "root", "metaxy")
 
     def __init__(
         self,
@@ -56,6 +60,14 @@ class WorkspaceMultiRepoCommitter:
         while clean.startswith("./"):
             clean = clean[2:]
         return clean.lstrip("/")
+
+    @classmethod
+    def _stripRootPrefix(cls, sub_rel: str) -> str:
+        """Strip accidental leading metaxy/ self-alias prefix on root paths."""
+        norm = cls._normalizeRel(sub_rel)
+        while norm.startswith("metaxy/"):
+            norm = norm[len("metaxy/") :]
+        return "" if norm == "metaxy" else norm
 
     @classmethod
     def registerParser(cls, sub: Any) -> Any:
@@ -100,41 +112,80 @@ class WorkspaceMultiRepoCommitter:
         args: Sequence[str],
         worktree: Path,
         extra_env: Optional[Mapping[str, str]] = None,
+        input_text: Optional[str] = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run one git command inside worktree with merged environment."""
         env = dict(os.environ)
         if extra_env:
             env.update(dict(extra_env))
+        kwargs: Dict[str, Any] = {
+            "env": env,
+            "capture_output": True,
+            "text": True,
+            "check": False,
+        }
+        if input_text is not None:
+            kwargs["input"] = input_text
         return self._run_cmd(
             [self._git_bin, "-C", str(worktree), *args],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
+            **kwargs,
         )
+
+    @staticmethod
+    def _isRootAliasDir(
+        child: Path, root_real: Path, root_git: Optional[Path]
+    ) -> bool:
+        """Return True when child is a symlink, metaxy alias, or root clone."""
+        if child.name == "metaxy" or child.is_symlink() or not child.is_dir():
+            return True
+        git_entry = child / ".git"
+        if not git_entry.exists():
+            return True
+        try:
+            if child.resolve() == root_real:
+                return True
+            if root_git is not None and git_entry.resolve() == root_git:
+                return True
+        except OSError:
+            return True
+        return False
 
     def discoverRepos(
         self, filter_projects: Sequence[str] = ()
     ) -> List[Tuple[str, Path, str]]:
         """Discover root '.' first followed by sorted nested sibling git repos."""
         root = self.paths.projects_root
+        root_real = root.resolve()
+        has_root_git = (root / ".git").exists()
+        root_git = (root / ".git").resolve() if has_root_git else None
         wanted: Set[str] = set()
         for raw in filter_projects or ():
             for tok in str(raw or "").split(","):
                 clean = tok.strip().strip("/")
                 if clean:
-                    wanted.add("." if clean in (".", "root") else clean)
+                    wanted.add("." if clean in self.ROOT_ALIASES else clean)
+        seen_wt: Set[Path] = set()
+        seen_git: Set[Path] = set()
         repos: List[Tuple[str, Path, str]] = []
-        if (root / ".git").exists():
+        if has_root_git:
+            seen_wt.add(root_real)
+            if root_git is not None:
+                seen_git.add(root_git)
             if not wanted or "." in wanted:
                 repos.append((".", root, ""))
         if root.is_dir():
             for child in sorted(root.iterdir(), key=lambda p: p.name):
                 name = child.name
-                if name.startswith(".") or name == "config" or not child.is_dir():
+                if name.startswith(".") or name == "config":
                     continue
-                if not (child / ".git").exists():
+                if self._isRootAliasDir(child, root_real, root_git):
                     continue
+                wt_real = child.resolve()
+                git_real = (child / ".git").resolve()
+                if wt_real in seen_wt or git_real in seen_git:
+                    continue
+                seen_wt.add(wt_real)
+                seen_git.add(git_real)
                 if wanted and name not in wanted:
                     continue
                 repos.append((name, child, f"{name}/"))
@@ -146,9 +197,16 @@ class WorkspaceMultiRepoCommitter:
         out: Set[str] = set()
         if not root.is_dir():
             return out
+        root_real = root.resolve()
+        root_git = (
+            (root / ".git").resolve() if (root / ".git").exists() else None
+        )
         for child in root.iterdir():
-            if child.is_dir() and not child.name.startswith(".") and (child / ".git").exists():
-                out.add(child.name)
+            if child.name.startswith(".") or child.name == "config":
+                continue
+            if self._isRootAliasDir(child, root_real, root_git):
+                continue
+            out.add(child.name)
         return out
 
     def _parsePorcelainPaths(self, raw_line: str) -> Tuple[str, List[str]]:
@@ -166,10 +224,59 @@ class WorkspaceMultiRepoCommitter:
                 cleaned.append(norm)
         return status, cleaned
 
+    @staticmethod
+    def _matchDirRule(wt_dir: Path, probe: str) -> bool:
+        """Match trailing-slash .gitignore directory rules for symlink dirs."""
+        parts = [p for p in probe.split("/") if p]
+        bases = [""]
+        for idx in range(1, len(parts)):
+            bases.append("/".join(parts[:idx]))
+        matched = False
+        for base_rel in bases:
+            gi_dir = wt_dir / base_rel if base_rel else wt_dir
+            if base_rel and gi_dir.is_symlink():
+                break
+            gi_file = gi_dir / ".gitignore"
+            if not gi_file.is_file():
+                continue
+            try:
+                raw_lines = gi_file.read_text(
+                    encoding="utf-8", errors="ignore"
+                ).splitlines()
+            except OSError:
+                continue
+            rel_probe = (
+                probe[len(base_rel) + 1 :] if base_rel else probe
+            )
+            for raw_ln in raw_lines:
+                line = raw_ln.rstrip("\r").strip()
+                if not line or line.startswith("#"):
+                    continue
+                neg = line.startswith("!")
+                pat = (line[1:] if neg else line).strip()
+                if not pat.endswith("/"):
+                    continue
+                clean = pat.rstrip("/")
+                if not clean:
+                    continue
+                if "/" in clean:
+                    anch = clean.lstrip("/")
+                    hit = fnmatch.fnmatchcase(
+                        rel_probe, anch
+                    ) or rel_probe.startswith(f"{anch}/")
+                else:
+                    hit = any(
+                        fnmatch.fnmatchcase(seg, clean)
+                        for seg in rel_probe.split("/")
+                    )
+                if hit:
+                    matched = not neg
+        return matched
+
     def inspectRepoDirty(
         self, repo_key: str, wt_dir: Path, wt_prefix: str
     ) -> Dict[str, Any]:
-        """Collect branch, dirty staged/deleted paths for one repository."""
+        """Collect branch and non-gitignored dirty paths for one repository."""
         br = self._runGit(["rev-parse", "--abbrev-ref", "HEAD"], wt_dir)
         branch = (br.stdout or "").strip() if br.returncode == 0 else "main"
         st = self._runGit(
@@ -181,34 +288,99 @@ class WorkspaceMultiRepoCommitter:
                 "repo": repo_key,
                 "error": (st.stderr or st.stdout or "git status failed").strip(),
             }
-        nested = self._nestedRepoNames() if repo_key == "." else set()
-        staged: List[str] = []
-        deleted: List[str] = []
+        is_root = repo_key == "."
+        eff_prefix = "" if is_root else wt_prefix
+        nested = self._nestedRepoNames() if is_root else set()
+        raw_staged: List[str] = []
+        raw_deleted: List[str] = []
         for raw_ln in (st.stdout or "").splitlines():
             if len(raw_ln) < 4:
                 continue
             code, sub_paths = self._parsePorcelainPaths(raw_ln)
+            if code == "!!":
+                continue
             for sub_rel in sub_paths:
-                if repo_key == "." and nested:
-                    top = sub_rel.split("/", 1)[0]
-                    if top in nested:
+                if is_root:
+                    sub_rel = self._stripRootPrefix(sub_rel)
+                    if not sub_rel:
                         continue
-                if (wt_dir / sub_rel).is_file():
-                    if sub_rel not in staged:
-                        staged.append(sub_rel)
-                elif sub_rel not in deleted:
-                    deleted.append(sub_rel)
+                    if nested and sub_rel.split("/", 1)[0] in nested:
+                        continue
+                target = wt_dir / sub_rel
+                if target.is_symlink() or target.is_file():
+                    if sub_rel not in raw_staged:
+                        raw_staged.append(sub_rel)
+                elif target.is_dir():
+                    continue
+                elif code != "??" and sub_rel not in raw_deleted:
+                    raw_deleted.append(sub_rel)
+        ignored = self._ignoredPaths(wt_dir, [*raw_staged, *raw_deleted])
+        staged = sorted(p for p in raw_staged if p not in ignored)
+        deleted = sorted(p for p in raw_deleted if p not in ignored)
         return {
             "ok": True,
             "repo": repo_key,
             "wt_dir": wt_dir,
-            "wt_prefix": wt_prefix,
+            "wt_prefix": eff_prefix,
             "branch": branch or "main",
-            "staged": sorted(staged),
-            "deleted": sorted(deleted),
-            "ws_staged": sorted(f"{wt_prefix}{p}" for p in staged),
-            "ws_deleted": sorted(f"{wt_prefix}{p}" for p in deleted),
+            "staged": staged,
+            "deleted": deleted,
+            "ws_staged": sorted(f"{eff_prefix}{p}" for p in staged),
+            "ws_deleted": sorted(f"{eff_prefix}{p}" for p in deleted),
         }
+
+    def _ignoredPaths(
+        self, wt_dir: Path, rel_paths: Sequence[str]
+    ) -> Set[str]:
+        """Return worktree-relative paths matched by gitignore (--no-index)."""
+        if not rel_paths:
+            return set()
+        probe_to_rels: Dict[str, List[str]] = {}
+        dir_symlinks: Dict[str, List[str]] = {}
+        for rel in rel_paths:
+            parts = [p for p in rel.split("/") if p]
+            probe = rel
+            has_sym = False
+            for idx in range(1, len(parts)):
+                anc = "/".join(parts[:idx])
+                if (wt_dir / anc).is_symlink():
+                    probe = anc
+                    has_sym = True
+                    break
+            probe_to_rels.setdefault(probe, []).append(rel)
+            probe_p = wt_dir / probe
+            if probe_p.is_symlink() and probe_p.is_dir():
+                dir_symlinks.setdefault(probe, []).append(rel)
+            elif not has_sym and not probe_p.exists():
+                for idx in range(1, len(parts)):
+                    anc_dir = "/".join(parts[:idx]) + "/"
+                    probe_to_rels.setdefault(anc_dir, []).append(rel)
+        probes = sorted(probe_to_rels.keys())
+        ignored: Set[str] = set()
+        for start in range(0, len(probes), 200):
+            chunk = probes[start : start + 200]
+            res = self._runGit(
+                ["check-ignore", "--no-index", "--stdin", "-z"],
+                wt_dir,
+                input_text="\0".join(chunk) + "\0",
+            )
+            if res.returncode in (0, 1):
+                for raw_hit in (res.stdout or "").split("\0"):
+                    hit = self._normalizeRel(raw_hit)
+                    ignored.update(probe_to_rels.get(hit, ()))
+            else:
+                for single in chunk:
+                    sr = self._runGit(
+                        ["check-ignore", "--no-index", "--stdin", "-z"],
+                        wt_dir,
+                        input_text=f"{single}\0",
+                    )
+                    if sr.returncode == 0 and (sr.stdout or "").strip("\0"):
+                        ignored.update(probe_to_rels.get(single, ()))
+        for probe, origs in dir_symlinks.items():
+            if self._matchDirRule(wt_dir, probe):
+                ignored.update(origs)
+        return ignored
 
     def checkRepoHygiene(self, plan: Mapping[str, Any]) -> List[Dict[str, str]]:
         """Run stray-artifact, private-leak, gitignore, and OPSEC gates."""

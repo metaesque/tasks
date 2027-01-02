@@ -2347,14 +2347,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - render_project_section(self, project_name: str) -> List[str] - Render compact zero-elision interface lines for one formal project.
   - render_workspace_interface(self, project_names: Sequence[str]) -> str - Render the complete compacted WORKSPACE_INTERFACE.md router.
 
-### tasks/lib/python/mxy/tasks/WorkspaceMultiRepoCommitter.py (444 lines, 18,249 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceMultiRepoCommitter.py))
+### tasks/lib/python/mxy/tasks/WorkspaceMultiRepoCommitter.py (616 lines, 25,118 bytes | Test: OK (tasks/tests/python/mxy/tasks/TestWorkspaceMultiRepoCommitter.py))
 
 - Summary: Topological, hygiene-gated multi-repo committer for mxy work commit.
 - Class WorkspaceMultiRepoCommitter - Commits root first and dirty sibling repos second after hygiene checks.
   - __init__(self, projects_root: Optional[Path | str] = None, config_store: Optional[VcsConfigStore] = None, hygiene_verifier: Optional[GitignoreHygieneVerifier] = None, git_bin: Optional[str] = None, run_cmd: Optional[RunGitFn] = None, clock_fn: Optional[Callable[[], str]] = None) -> None - Bind workspace paths, OPSEC/hygiene verifiers, and git seams.
   - registerParser(cls, sub: Any) -> Any - Register the commit subcommand on a work CLI subparser.
   - discoverRepos(self, filter_projects: Sequence[str] = ()) -> List[Tuple[str, Path, str]] - Discover root '.' first followed by sorted nested sibling git repos.
-  - inspectRepoDirty(self, repo_key: str, wt_dir: Path, wt_prefix: str) -> Dict[str, Any] - Collect branch, dirty staged/deleted paths for one repository.
+  - inspectRepoDirty(self, repo_key: str, wt_dir: Path, wt_prefix: str) -> Dict[str, Any] - Collect branch and non-gitignored dirty paths for one repository.
   - checkRepoHygiene(self, plan: Mapping[str, Any]) -> List[Dict[str, str]] - Run stray-artifact, private-leak, gitignore, and OPSEC gates.
   - buildChangeId(message: str, plans: Sequence[Mapping[str, Any]], stamp: str) -> str - Mint a deterministic 40-hex Change-Id trailer for a commit wave.
   - buildCommitMessage(subject: str, change_id: str, core_commit: Optional[str] = None) -> str - Append Change-Id and optional Core-Commit trailers to subject.

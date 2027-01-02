@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: tasks | Listed Files: 382 (21.15M) | Collapsed Cache Dirs: 4 (402 files)
+Scope: tasks | Listed Files: 382 (21.25M) | Collapsed Cache Dirs: 4 (406 files)
 
 ## tasks (5 files, 17.0K)
 - .gitignore | 1.3K 73L
@@ -31,18 +31,18 @@ Scope: tasks | Listed Files: 382 (21.15M) | Collapsed Cache Dirs: 4 (402 files)
 - setup_gcloud_probe_ro.py | 3.4K 95L | cli; fn:build_parser,main
 - sync_todos.py | 25.9K 627L | cli; fn:build_parser,read_clipboard_capture,main
 
-## tasks/data (8 files, 14.64M)
+## tasks/data (8 files, 14.74M)
 - .gitignore | 152B 11L
-- file_attributions.json | 1.38M 33187L
+- file_attributions.json | 1.39M 33377L
 - index_mtime_cache.json | 1.83M 241L
-- operator_runbook.json | 309.7K 7393L | json:dict(schema_version,updated_at,sprints)
-- OPERATOR_RUNBOOK.md | 208.6K 3719L
+- operator_runbook.json | 314.6K 7510L | json:dict(schema_version,updated_at,sprints)
+- OPERATOR_RUNBOOK.md | 211.9K 3782L
 - RECENT_FEATURES.md | 120.7K 2298L
-- symbol_index.json | 10.79M large
-- vcs_seals.json | 14.8K 389L | json:dict(schema_version,seals)
+- symbol_index.json | 10.86M large
+- vcs_seals.json | 22.2K 566L | json:dict(schema_version,seals)
 - [cache/archive] handoffs/ | 8 files, 88.1K (collapsed)
-- [cache/archive] logs/ | 11 files, 28.05M (collapsed)
-- [cache/archive] sprints/ | 380 files, 10.82M (collapsed)
+- [cache/archive] logs/ | 11 files, 28.37M (collapsed)
+- [cache/archive] sprints/ | 384 files, 10.88M (collapsed)
 - [cache/archive] ui_snapshots/ | 3 files, 44.0K (collapsed)
 
 ## tasks/data/health (1 files, 3.9K)
@@ -61,7 +61,7 @@ Scope: tasks | Listed Files: 382 (21.15M) | Collapsed Cache Dirs: 4 (402 files)
 - INTERFACE.md | 377.3K 2506L
 - ROADMAP.md | 1.2K 23L
 
-## tasks/lib/python/mxy/tasks (163 files, 3.31M)
+## tasks/lib/python/mxy/tasks (163 files, 3.32M)
 - __init__.py | 2.9K 92L | cls:_TodoPackageModule(0m)
 - AddendumNumberer.py | 4.4K 106L | ✓test; cls:AddendumNumberer(3m:get_counters,assign_ids,normalize_file_in_place)
 - AppendDirectiveApplier.py | 20.8K 465L | ✓test; cls:AppendDirectiveApplier(8m:supports_path,parse_append_tag_arg,validate_append_directive,normalize_for_dedup,compute_append_hash,is_already_in_tail,apply_append_entries,reconcile_parse_result)
@@ -221,7 +221,7 @@ Scope: tasks | Listed Files: 382 (21.15M) | Collapsed Cache Dirs: 4 (402 files)
 - WorkspaceCliIndex.py | 16.1K 409L | ✓test; cls:WorkspaceCliIndex(7m:fromText,fromRoot,cleanCommand,preferredInvocation,projectTargets,scriptEntry,matchCommands)
 - WorkspaceDocStitcher.py | 14.1K 368L | ✓test; cls:WorkspaceDocStitcher(10m:discoverFormalProjects,sanitizeMarkdown,formatCompactBytes,writeIfChanged,readProjectDoc,renderWorkspaceInterface,stitchWorkspaceInterface,renderWorkspaceInventory,+2)
 - WorkspaceInterfaceCompactor.py | 28.1K 618L | ✓test; cls:WorkspaceInterfaceCompactor(10m:sanitize_text,build_legend_lines,tighten_signature_defaults,extract_cli_version_and_summary,format_relative_lib_header_path,render_synced_copies_block,summarize_py_compact,summarize_js_compact,+2)
-- WorkspaceMultiRepoCommitter.py | 17.8K 444L | ✓test; cls:WorkspaceMultiRepoCommitter(8m:registerParser,discoverRepos,inspectRepoDirty,checkRepoHygiene,buildChangeId,buildCommitMessage,commitAll,formatCommitReport)
+- WorkspaceMultiRepoCommitter.py | 24.5K 616L | ✓test; cls:WorkspaceMultiRepoCommitter(8m:registerParser,discoverRepos,inspectRepoDirty,checkRepoHygiene,buildChangeId,buildCommitMessage,commitAll,formatCommitReport)
 - WorkspacePaths.py | 33.2K 723L | ✓test; cls:WorkspacePaths(54m:sanitize_scope_id,resolve_test_scope_id,with_scope,discover_formal_projects,ensure_dirs,workspace_inventory_path,probe_allowlist_path,prompts_dir,+46)
 - WorkspaceSessionBroker.py | 35.6K 733L | ✓test; cls:WorkspaceSessionBroker(16m:normalize_session_id,compute_sha256_text,expand_write_targets,refresh_file_symbols,sync_session,record_reads,cache_served_files,record_batch_checkpoint,+8)
 - WorkspaceTreeScanner.py | 24.5K 612L | ✓test; cls:WorkspaceTreeScanner(17m:format_compact_bytes,format_compact_mtime,is_always_skipped_dir_name,should_skip_file,should_auto_collapse_data_subdir,detect_superseded_hints,check_wmc_test_parity,summarize_python_ast,+9)
@@ -397,7 +397,7 @@ Scope: tasks | Listed Files: 382 (21.15M) | Collapsed Cache Dirs: 4 (402 files)
 - TestWorkspaceCliIndex.py | 6.6K 163L | cli; cls:TestWorkspaceCliIndex(9m)
 - TestWorkspaceDocStitcher.py | 10.0K 217L | cli; cls:TestWorkspaceDocStitcher(8m)
 - TestWorkspaceInterfaceCompactor.py | 10.4K 223L | cli; cls:TestWorkspaceInterfaceCompactor(5m)
-- TestWorkspaceMultiRepoCommitter.py | 7.3K 170L | cli; cls:TestWorkspaceMultiRepoCommitter(7m)
+- TestWorkspaceMultiRepoCommitter.py | 11.0K 255L | cli; cls:TestWorkspaceMultiRepoCommitter(10m)
 - TestWorkspacePaths.py | 23.3K 508L | cli; cls:TestWorkspacePaths(15m),TestWorkspacePathsLegacyMomRemap(1m)
 - TestWorkspaceSessionBroker.py | 25.4K 587L | cli; cls:TestWorkspaceSessionBroker(10m)
 - TestWorkspaceTreeScanner.py | 22.3K 480L | cli; cls:TestWorkspaceTreeScanner(10m)
